@@ -1,50 +1,69 @@
 import { APP_CONFIG, PATENTES_BORDO } from './config.js';
 
-const MS_POR_DIA = 1000 * 60 * 60 * 24;
+const MS_POR_DIA = 86_400_000;
+const MAX_DIAS_PROJECAO = 365;
+const REGEX_DATA_CIVIL = /^(\d{4})-(\d{2})-(\d{2})/;
 
+/**
+ * Converte data civil 'YYYY-MM-DD' (ou timestamp ISO 'YYYY-MM-DDTHH:mm...')
+ * em objeto Date UTC 00:00:00.000 sem desvio de fuso horário.
+ */
 export function parseISODateLocal(isoStr) {
-  if (!isoStr || typeof isoStr !== 'string') return new Date();
-  const partes = isoStr.split('-').map(Number);
-  if (partes.length !== 3 || partes.some(Number.isNaN)) return new Date();
-  return new Date(partes[0], partes[1] - 1, partes[2]);
+  if (!isoStr || typeof isoStr !== 'string') {
+    const agora = new Date();
+    return new Date(Date.UTC(agora.getFullYear(), agora.getMonth(), agora.getDate()));
+  }
+  const match = REGEX_DATA_CIVIL.exec(isoStr.trim());
+  if (!match) {
+    const agora = new Date();
+    return new Date(Date.UTC(agora.getFullYear(), agora.getMonth(), agora.getDate()));
+  }
+  return new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
 }
 
 export function formatISODateLocal(dateObj) {
-  const ano = dateObj.getFullYear();
-  const mes = String(dateObj.getMonth() + 1).padStart(2, '0');
-  const dia = String(dateObj.getDate()).padStart(2, '0');
+  const ano = dateObj.getUTCFullYear();
+  const mes = String(dateObj.getUTCMonth() + 1).padStart(2, '0');
+  const dia = String(dateObj.getUTCDate()).padStart(2, '0');
   return `${ano}-${mes}-${dia}`;
 }
 
 export function obterHojeISO(dataRef = new Date()) {
-  return formatISODateLocal(dataRef);
+  const ano = dataRef.getFullYear();
+  const mes = String(dataRef.getMonth() + 1).padStart(2, '0');
+  const dia = String(dataRef.getDate()).padStart(2, '0');
+  return `${ano}-${mes}-${dia}`;
+}
+
+export function adicionarDiasISO(isoStr, deltaDias) {
+  const d = parseISODateLocal(isoStr);
+  d.setUTCDate(d.getUTCDate() + deltaDias);
+  return formatISODateLocal(d);
+}
+
+export function subtrairUmDiaISO(isoStr) {
+  return adicionarDiasISO(isoStr, -1);
 }
 
 export function formatarDataBR(isoStr) {
   if (!isoStr || typeof isoStr !== 'string') return '—';
-  const partes = isoStr.split('-');
-  if (partes.length !== 3) return isoStr;
-  return `${partes[2]}/${partes[1]}/${partes[0]}`;
-}
-
-export function subtrairUmDiaISO(isoStr) {
-  const d = parseISODateLocal(isoStr);
-  d.setDate(d.getDate() - 1);
-  return formatISODateLocal(d);
+  const match = REGEX_DATA_CIVIL.exec(isoStr.trim());
+  if (!match) return isoStr;
+  return `${match[3]}/${match[2]}/${match[1]}`;
 }
 
 export function calcularDias(inicio, fim) {
   if (!inicio || !fim) return 0;
   const d1 = parseISODateLocal(inicio);
   const d2 = parseISODateLocal(fim);
-  const diffDays = Math.round((d2 - d1) / MS_POR_DIA) + 1;
+  const diffDays = Math.trunc((d2.getTime() - d1.getTime()) / MS_POR_DIA) + 1;
   return diffDays > 0 ? diffDays : 0;
 }
 
 export function diasEntreDatas(origemIso, destinoIso) {
   const d1 = parseISODateLocal(origemIso);
   const d2 = parseISODateLocal(destinoIso);
-  return Math.round((d2 - d1) / MS_POR_DIA);
+  return Math.trunc((d2.getTime() - d1.getTime()) / MS_POR_DIA);
 }
 
 export function formatarContagemDias(dias) {
@@ -86,13 +105,22 @@ export function obterPostoInfo(codigoPosto, patentes = PATENTES_BORDO) {
   return patentes[normalizado] || null;
 }
 
+/**
+ * Calcula saldo de folgas usando aritmética inteira exata:
+ * floor((diasTrabalhados * diasFolg) / diasTrab) — sem erro de ponto flutuante IEEE-754.
+ */
 export function calcularMetricasFolga(registros = [], regraEscala = normalizarRegraEscala()) {
+  const { diasTrab, diasFolg } = normalizarRegraEscala({
+    dias_trabalho: regraEscala?.diasTrab ?? regraEscala?.dias_trabalho,
+    dias_folga: regraEscala?.diasFolg ?? regraEscala?.dias_folga
+  });
+
   let diasTrabalhados = 0;
   let diasFolgaGozada = 0;
 
   for (const item of registros) {
     const duracao = Number.isFinite(Number(item.dias_totais)) && Number(item.dias_totais) > 0
-      ? Number(item.dias_totais)
+      ? Math.trunc(Number(item.dias_totais))
       : calcularDias(item.data_inicio, item.data_fim);
 
     if (item.tipo === 'Embarque' || item.tipo === 'Porto') {
@@ -103,7 +131,7 @@ export function calcularMetricasFolga(registros = [], regraEscala = normalizarRe
     // Atestado não entra nem em diasTrabalhados nem em diasFolgaGozada
   }
 
-  const folgasGeradas = Math.floor(diasTrabalhados * regraEscala.proporcao);
+  const folgasGeradas = Math.floor((diasTrabalhados * diasFolg) / diasTrab);
   const saldo = folgasGeradas - diasFolgaGozada;
 
   return {
@@ -136,20 +164,26 @@ export function gerarMapaCalendarioEPrevisao({
 } = {}) {
   const mapa = new Map();
   const mapaReal = new Map();
-  const { diasTrab, diasFolg } = regraEscala;
+  const { diasTrab, diasFolg } = normalizarRegraEscala({
+    dias_trabalho: regraEscala?.diasTrab ?? regraEscala?.dias_trabalho,
+    dias_folga: regraEscala?.diasFolg ?? regraEscala?.dias_folga
+  });
 
   const ordenados = [...registros].sort((a, b) => {
-    if (a.data_inicio !== b.data_inicio) return a.data_inicio.localeCompare(b.data_inicio);
-    return (a.id || 0) - (b.id || 0);
+    if (a.data_inicio !== b.data_inicio) {
+      return (a.data_inicio || '').localeCompare(b.data_inicio || '');
+    }
+    return String(a.id ?? '').localeCompare(String(b.id ?? ''));
   });
 
   let ultimaDataReal = null;
 
   for (const reg of ordenados) {
+    if (!reg.data_inicio || !reg.data_fim) continue;
     const cur = parseISODateLocal(reg.data_inicio);
     const fim = parseISODateLocal(reg.data_fim);
 
-    while (cur <= fim) {
+    while (cur.getTime() <= fim.getTime()) {
       const iso = formatISODateLocal(cur);
       if (!mapaReal.has(iso)) mapaReal.set(iso, []);
       mapaReal.get(iso).push(reg);
@@ -161,7 +195,7 @@ export function gerarMapaCalendarioEPrevisao({
       if (!ultimaDataReal || iso > ultimaDataReal) {
         ultimaDataReal = iso;
       }
-      cur.setDate(cur.getDate() + 1);
+      cur.setUTCDate(cur.getUTCDate() + 1);
     }
   }
 
@@ -175,7 +209,7 @@ export function gerarMapaCalendarioEPrevisao({
     if (!tipoUltimo) {
       const cursorBusca = parseISODateLocal(ultimaDataReal);
       for (let i = 0; i < 365; i++) {
-        cursorBusca.setDate(cursorBusca.getDate() - 1);
+        cursorBusca.setUTCDate(cursorBusca.getUTCDate() - 1);
         const tipoBusca = pegarTipoOperacionalDoDia(mapaReal, formatISODateLocal(cursorBusca));
         if (tipoBusca) {
           tipoUltimo = tipoBusca;
@@ -188,22 +222,22 @@ export function gerarMapaCalendarioEPrevisao({
       let diasFolgaJaCumpridos = 0;
       const cursor = parseISODateLocal(ultimaDataReal);
 
-      while (true) {
+      for (let guard = 0; guard < 3660; guard++) {
         const iso = formatISODateLocal(cursor);
         if (ehDiaApenasAtestado(mapaReal, iso)) {
-          cursor.setDate(cursor.getDate() - 1);
+          cursor.setUTCDate(cursor.getUTCDate() - 1);
           continue;
         }
         if (pegarTipoOperacionalDoDia(mapaReal, iso) === 'Folga') {
           diasFolgaJaCumpridos++;
-          cursor.setDate(cursor.getDate() - 1);
+          cursor.setUTCDate(cursor.getUTCDate() - 1);
         } else {
           break;
         }
       }
 
       const proxCursor = parseISODateLocal(ultimaDataReal);
-      proxCursor.setDate(proxCursor.getDate() + 1);
+      proxCursor.setUTCDate(proxCursor.getUTCDate() + 1);
 
       const restanteFolga = Math.max(0, diasFolg - diasFolgaJaCumpridos);
       if (restanteFolga > 0) {
@@ -214,7 +248,7 @@ export function gerarMapaCalendarioEPrevisao({
         const iso = formatISODateLocal(proxCursor);
         if (!mapa.has(iso)) mapa.set(iso, { tipo: 'PrevFolga', real: false });
         previsaoFimFolga = iso;
-        proxCursor.setDate(proxCursor.getDate() + 1);
+        proxCursor.setUTCDate(proxCursor.getUTCDate() + 1);
       }
 
       retornoAoTrabalho = formatISODateLocal(proxCursor);
@@ -222,7 +256,7 @@ export function gerarMapaCalendarioEPrevisao({
       for (let j = 0; j < diasTrab; j++) {
         const iso = formatISODateLocal(proxCursor);
         if (!mapa.has(iso)) mapa.set(iso, { tipo: 'PrevTrabalho', real: false });
-        proxCursor.setDate(proxCursor.getDate() + 1);
+        proxCursor.setUTCDate(proxCursor.getUTCDate() + 1);
       }
 
       if (!previsaoInicioFolga) {
@@ -234,22 +268,22 @@ export function gerarMapaCalendarioEPrevisao({
         if (!previsaoFimFolga || restanteFolga === 0) {
           previsaoFimFolga = iso;
         }
-        proxCursor.setDate(proxCursor.getDate() + 1);
+        proxCursor.setUTCDate(proxCursor.getUTCDate() + 1);
       }
     } else if (tipoUltimo) {
       let diasOperacaoJaCumpridos = 0;
       const cursor = parseISODateLocal(ultimaDataReal);
 
-      while (true) {
+      for (let guard = 0; guard < 3660; guard++) {
         const iso = formatISODateLocal(cursor);
         if (ehDiaApenasAtestado(mapaReal, iso)) {
-          cursor.setDate(cursor.getDate() - 1);
+          cursor.setUTCDate(cursor.getUTCDate() - 1);
           continue;
         }
         const t = pegarTipoOperacionalDoDia(mapaReal, iso);
         if (t && t !== 'Folga') {
           diasOperacaoJaCumpridos++;
-          cursor.setDate(cursor.getDate() - 1);
+          cursor.setUTCDate(cursor.getUTCDate() - 1);
         } else {
           break;
         }
@@ -262,13 +296,13 @@ export function gerarMapaCalendarioEPrevisao({
           ultimoRegistro.data_fim > ultimaDataReal ? ultimoRegistro.data_fim : ultimaDataReal
         );
         let diasDesdeEmbarque = 0;
-        const cEmb = new Date(inicioEmb);
-        while (cEmb <= fimOuUltima) {
+        const cEmb = new Date(inicioEmb.getTime());
+        while (cEmb.getTime() <= fimOuUltima.getTime()) {
           const isoEmb = formatISODateLocal(cEmb);
           if (!ehDiaApenasAtestado(mapaReal, isoEmb)) {
             diasDesdeEmbarque++;
           }
-          cEmb.setDate(cEmb.getDate() + 1);
+          cEmb.setUTCDate(cEmb.getUTCDate() + 1);
         }
         if (diasDesdeEmbarque > 0) {
           diasOperacaoJaCumpridos = Math.min(diasOperacaoJaCumpridos, diasDesdeEmbarque);
@@ -277,19 +311,24 @@ export function gerarMapaCalendarioEPrevisao({
 
       const diasBaseAteFolga = Math.max(diasTrab, diasOperacaoJaCumpridos);
       const proxCursor = parseISODateLocal(ultimaDataReal);
-      proxCursor.setDate(proxCursor.getDate() + 1);
+      proxCursor.setUTCDate(proxCursor.getUTCDate() + 1);
 
       const restanteTrabalho = Math.max(0, diasBaseAteFolga - diasOperacaoJaCumpridos);
       for (let i = 0; i < restanteTrabalho; i++) {
         const iso = formatISODateLocal(proxCursor);
         if (!mapa.has(iso)) mapa.set(iso, { tipo: 'PrevTrabalho', real: false });
-        proxCursor.setDate(proxCursor.getDate() + 1);
+        proxCursor.setUTCDate(proxCursor.getUTCDate() + 1);
       }
 
-      while (formatISODateLocal(proxCursor) < hojeIso) {
+      let diasProjetadosAteHoje = 0;
+      while (
+        formatISODateLocal(proxCursor) < hojeIso &&
+        diasProjetadosAteHoje < MAX_DIAS_PROJECAO
+      ) {
         const iso = formatISODateLocal(proxCursor);
         if (!mapa.has(iso)) mapa.set(iso, { tipo: 'PrevTrabalho', real: false });
-        proxCursor.setDate(proxCursor.getDate() + 1);
+        proxCursor.setUTCDate(proxCursor.getUTCDate() + 1);
+        diasProjetadosAteHoje++;
       }
 
       previsaoInicioFolga = formatISODateLocal(proxCursor);
@@ -297,7 +336,7 @@ export function gerarMapaCalendarioEPrevisao({
         const iso = formatISODateLocal(proxCursor);
         if (!mapa.has(iso)) mapa.set(iso, { tipo: 'PrevFolga', real: false });
         previsaoFimFolga = iso;
-        proxCursor.setDate(proxCursor.getDate() + 1);
+        proxCursor.setUTCDate(proxCursor.getUTCDate() + 1);
       }
 
       retornoAoTrabalho = formatISODateLocal(proxCursor);
@@ -317,10 +356,10 @@ export function gerarMapaCalendarioEPrevisao({
 
   if (assumindoTrabalhoAteHoje && tipoOperacionalRef !== 'Folga') {
     const cursorTrab = ultimaDataReal ? parseISODateLocal(ultimaDataReal) : parseISODateLocal(hojeIso);
-    if (ultimaDataReal) cursorTrab.setDate(cursorTrab.getDate() + 1);
+    if (ultimaDataReal) cursorTrab.setUTCDate(cursorTrab.getUTCDate() + 1);
     const hojeDate = parseISODateLocal(hojeIso);
 
-    while (cursorTrab <= hojeDate) {
+    while (cursorTrab.getTime() <= hojeDate.getTime()) {
       const isoT = formatISODateLocal(cursorTrab);
       const temFolgaNoDia = mapaReal.get(isoT)?.some((r) => r.tipo === 'Folga');
       if (!temFolgaNoDia) {
@@ -329,11 +368,11 @@ export function gerarMapaCalendarioEPrevisao({
           mapa.set(isoT, { tipo: tipoOperacionalRef, real: true, registro: null });
         }
       }
-      cursorTrab.setDate(cursorTrab.getDate() + 1);
+      cursorTrab.setUTCDate(cursorTrab.getUTCDate() + 1);
     }
 
     const amanhaDate = parseISODateLocal(hojeIso);
-    amanhaDate.setDate(amanhaDate.getDate() + 1);
+    amanhaDate.setUTCDate(amanhaDate.getUTCDate() + 1);
     const amanhaIso = formatISODateLocal(amanhaDate);
 
     for (const [chave, val] of mapa.entries()) {
@@ -343,7 +382,7 @@ export function gerarMapaCalendarioEPrevisao({
     }
 
     previsaoInicioFolga = amanhaIso;
-    const folgaCursor = new Date(amanhaDate);
+    const folgaCursor = new Date(amanhaDate.getTime());
     for (let f = 0; f < diasFolg; f++) {
       const isoF = formatISODateLocal(folgaCursor);
       const temRegistroRealF = mapa.has(isoF) && mapa.get(isoF).real;
@@ -351,7 +390,7 @@ export function gerarMapaCalendarioEPrevisao({
         mapa.set(isoF, { tipo: 'PrevFolga', real: false });
       }
       previsaoFimFolga = isoF;
-      folgaCursor.setDate(folgaCursor.getDate() + 1);
+      folgaCursor.setUTCDate(folgaCursor.getUTCDate() + 1);
     }
     retornoAoTrabalho = formatISODateLocal(folgaCursor);
   }
