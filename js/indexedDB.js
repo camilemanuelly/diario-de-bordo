@@ -314,3 +314,49 @@ export async function resetarStatusProcessando() {
     tx.onerror = (e) => reject(e.target.error);
   });
 }
+
+// ==========================================
+// OPERAÇÕES: HIGIENIZAÇÃO LGPD (LOGOUT)
+// ==========================================
+
+/**
+ * Conta todos os itens na sync_queue que ainda não foram enviados
+ * (incluindo itens em backoff ou com erro de negócio).
+ */
+export async function contarPendenciasSync() {
+  const db = await abrirBanco();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('sync_queue', 'readonly');
+    const store = tx.objectStore('sync_queue');
+    const request = store.count();
+
+    request.onsuccess = () => resolve(request.result || 0);
+    request.onerror = (e) => reject(e.target.error);
+  });
+}
+
+/**
+ * Remove todos os dados locais das stores do IndexedDB (usado no logout).
+ */
+export async function limparBancoLocal() {
+  const db = await abrirBanco();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(['escalas', 'perfis', 'sync_queue'], 'readwrite');
+
+    tx.objectStore('escalas').clear();
+    tx.objectStore('perfis').clear();
+    tx.objectStore('sync_queue').clear();
+
+    tx.oncomplete = () => {
+      console.info('[IndexedDB] Stores de escalas, perfis e sync_queue limpos com sucesso.');
+      resolve(true);
+    };
+
+    tx.onerror = () => {
+      console.error('[IndexedDB] Erro ao limpar stores locais:', tx.error);
+      reject(tx.error);
+    };
+
+    tx.onabort = () => reject(new Error(`Transação abortada ao limpar IndexedDB: ${tx.error}`));
+  });
+}

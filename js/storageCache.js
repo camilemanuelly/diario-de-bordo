@@ -113,3 +113,38 @@ export function salvarContinuaTrabalhandoHoje(userId, hojeIso) {
   if (!userId) return false;
   return salvarFlagStorage(`${APP_CONFIG.storageKeys.continuaTrabalhandoHoje}_${userId}`, hojeIso);
 }
+
+export function limparTodosCachesLocais(userId = null) {
+  if (userId) {
+    limparCacheUsuario(userId);
+    removerFlagStorage(`${APP_CONFIG.storageKeys.avisoFolgaDispensado}_${userId}`);
+    removerFlagStorage(`${APP_CONFIG.storageKeys.continuaTrabalhandoHoje}_${userId}`);
+  }
+
+  removerFlagStorage(APP_CONFIG.storageKeys.avisoFolgaDispensado);
+  removerFlagStorage(APP_CONFIG.storageKeys.continuaTrabalhandoHoje);
+
+  try {
+    const prefixosApp = [
+      APP_CONFIG.storageKeys.cachePerfilPrefix,
+      APP_CONFIG.storageKeys.cacheEscalasPrefix,
+      APP_CONFIG.storageKeys.avisoFolgaDispensado,
+      APP_CONFIG.storageKeys.continuaTrabalhandoHoje,
+      'diario_bordo_'
+    ];
+
+    const chavesParaRemover = [];
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const chave = window.localStorage.key(i);
+      if (chave && prefixosApp.some((prefixo) => chave.startsWith(prefixo))) {
+        chavesParaRemover.push(chave);
+      }
+    }
+
+    for (const chave of chavesParaRemover) {
+      window.localStorage.removeItem(chave);
+    }
+  } catch {
+    // Ignora bloqueios de storage em modo privado restrito
+  }
+}
