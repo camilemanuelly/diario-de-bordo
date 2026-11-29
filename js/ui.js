@@ -260,8 +260,8 @@ export function renderizarTabelaEscalasUI(registros) {
       <td data-label="Observação">${escaparHTML(item.observacao || '—')}</td>
       <td data-label="Ações">
         <div class="row-actions">
-          <button type="button" class="btn-link" data-action="editar" data-id="${item.id}">Editar</button>
-          <button type="button" class="btn-link danger" data-action="excluir" data-id="${item.id}">Excluir</button>
+         <button type="button" class="btn-link" data-action="editar" data-id="${escaparHTML(item.id)}">Editar</button>
+          <button type="button" class="btn-link danger" data-action="excluir" data-id="${escaparHTML(item.id)}">Excluir</button>
         </div>
       </td>
     `;
@@ -452,6 +452,11 @@ export function selecionarTipoRegistroUI(tipo) {
   document.querySelectorAll('#tipo-chips .tipo-chip').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.tipo === tipo);
   });
+
+  const avisoLgpd = document.getElementById('aviso-privacidade-atestado');
+  if (avisoLgpd) {
+    avisoLgpd.style.display = tipo === 'Atestado' ? 'block' : 'none';
+  }
 }
 
 export function abrirModalNovoRegistroUI({ dataInicialISO = obterHojeISO(), tipoInicial = 'Porto', embarcacaoPadrao = '' } = {}) {
@@ -484,6 +489,13 @@ export function resetarModalRegistroUI(embarcacaoPadrao = '') {
   if (form) form.reset();
   document.getElementById('edit-id').value = '';
   selecionarTipoRegistroUI('Porto');
+  
+  // Defesa em profundidade: garante que o aviso LGPD nunca fique visível ao resetar
+  const avisoLgpd = document.getElementById('aviso-privacidade-atestado');
+  if (avisoLgpd) {
+    avisoLgpd.style.display = 'none';
+  }
+
   document.getElementById('form-titulo').innerText = 'Novo registro';
   document.getElementById('btn-salvar').innerText = 'Salvar registro';
   const obsInput = document.getElementById('observacao');

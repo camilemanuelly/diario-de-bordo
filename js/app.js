@@ -15,6 +15,7 @@ import {
   lerCacheEscalas,
   lerContinuaTrabalhandoHoje,
   lerFlagStorage,
+  limparTodosCachesLocais,
   marcarAvisoFolgaVistoHoje,
   salvarContinuaTrabalhandoHoje
 } from './storageCache.js';
@@ -63,7 +64,9 @@ import {
   obterFilaPendente,
   removerEscalaLocal,
   resetarStatusProcessando,
-  enfileirarMutacao
+  enfileirarMutacao,
+  contarPendenciasSync,
+  limparBancoLocal
 } from './indexedDB.js';
 
 import { dispararSync, inicializarSyncEngine } from './syncEngine.js';
@@ -524,14 +527,71 @@ document.getElementById('forecast-banner')?.addEventListener('click', async (eve
     }
   });
 
-  document.getElementById('btn-sair')?.addEventListener('click', async () => {
+document.getElementById('btn-sair')?.addEventListener('click', async () => {
+    const btnSair = document.getElementById('btn-sair');
+    if (btnSair?.disabled) return;
+
+    const textoOriginal = btnSair ? btnSair.innerText : 'Sair';
+    if (btnSair) {
+      btnSair.disabled = true;
+      btnSair.innerText = 'Saindo...';
+    }
+
+    const userId = estado.usuarioAtual?.id || null;
+
     try {
+      // 1. Verifica se existem mutações offline retidas (incluindo itens em backoff)
+      let totalPendencias = await contarPendenciasSync();
+
+      if (totalPendencias > 0 && navigator.onLine) {
+        await dispararSync();
+        totalPendencias = await contarPendenciasSync();
+      }
+
+      // 2. Se ainda houver itens pendentes, exige confirmação explícita antes de purgar
+      if (totalPendencias > 0) {
+        const confirmarSaida = window.confirm(
+          `Atenção: Você possui ${totalPendencias} lançamento(s) pendente(s) de envio ao servidor.\n\n` +
+          `Se você sair agora sem conexão, esses registros locais serão apagados deste aparelho compartilhado para proteger sua privacidade.\n\n` +
+          `Deseja realmente sair e descartar as alterações não sincronizadas?`
+        );
+
+        if (!confirmarSaida) {
+          console.info('[Logout] Usuário cancelou o logout para aguardar sincronização.');
+          return;
+        }
+      }
+
+      // 3. Encerra a sessão no Supabase
       await sairDaConta();
-    } catch (erro) {
+
+      // 4. Purga completa do IndexedDB e localStorage
+      await limparBancoLocal();
+      limparTodosCachesLocais(userId);
+
+      // 5. Reseta estado em memória e volta para a tela de login
+      await aplicarSessao(null);
       mostrarToast({
-        titulo: 'Falha ao sair',
-        mensagem: traduzirErroSupabase(erro, 'Não foi possível encerrar a sessão.')
+        titulo: 'Sessão encerrada',
+        mensagem: 'Sessão encerrada e dados locais limpos com segurança.',
+        tipo: 'info'
       });
+    } catch (erro) {
+      console.error('[Logout] Erro durante o encerramento seguro de sessão:', erro);
+      // Mesmo em falha na API remota, força a limpeza local em dispositivo compartilhado
+      await limparBancoLocal().catch(() => {});
+      limparTodosCachesLocais(userId);
+      await aplicarSessao(null);
+      mostrarToast({
+        titulo: 'Sessão encerrada localmente',
+        mensagem: 'Os dados locais deste aparelho foram removidos por segurança.',
+        tipo: 'info'
+      });
+    } finally {
+      if (btnSair) {
+        btnSair.disabled = false;
+        btnSair.innerText = textoOriginal;
+      }
     }
   });
 
@@ -1014,7 +1074,31 @@ window.addEventListener('sync:erro_negocio', async (evento) => {
   });
 }
 
+export function registrarServiceWorker() {
+  const podeRegistrar =
+    'serviceWorker' in navigator &&
+    (window.location.protocol === 'https:' ||
+      window.location.hostname === 'localhost' ||
+      window.location.hostname === '127.0.0.1');
+
+  if (!podeRegistrar) return;
+
+  const executarRegistro = () => {
+    navigator.serviceWorker
+      .register('./service-worker.js')
+      .then((reg) => console.info('[PWA] Service Worker ativo:', reg.scope))
+      .catch((err) => console.warn('[PWA] Falha ao registrar Service Worker:', err));
+  };
+
+  if (document.readyState === 'complete') {
+    executarRegistro();
+  } else {
+    window.addEventListener('load', executarRegistro, { once: true });
+  }
+}
+
 async function iniciarApp() {
+  registrarServiceWorker();
   vincularEventos();
   inicializarSyncEngine();
 
@@ -1030,7 +1114,7 @@ async function iniciarApp() {
     await aplicarSessao(sessao);
   });
 
-// 2. Resolve a sessão inicial salva
+  // 2. Resolve a sessão inicial salva
   try {
     const sessaoInicial = await obterSessaoAtual();
     await aplicarSessao(sessaoInicial);

@@ -2,6 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.supabase.co; connect-src 'self' https://*.supabase.co wss://*.supabase.co; font-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self';">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#061225">
   <meta name="mobile-web-app-capable" content="yes">
@@ -331,6 +332,9 @@
             <div class="field">
               <label for="observacao">Observação / Embarcação / Porto</label>
               <input type="text" id="observacao" placeholder="Barcarena, comboio, etc.">
+              <small id="aviso-privacidade-atestado" style="display: none; color: #93c5fd; font-size: 0.78rem; margin-top: 4px;">
+                Registros de saúde são protegidos pela LGPD e ocultados da gestão da frota.
+              </small>
             </div>
           </div>
 
@@ -345,14 +349,5 @@
 </div>
 
 <script type="module" src="./js/app.js"></script>
-<script>
-  if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
-    window.addEventListener('load', () => {
-      navigator.serviceWorker.register('./service-worker.js').catch((err) => {
-        console.warn('Falha ao registrar Service Worker:', err);
-      });
-    });
-  }
-</script>
 </body>
 </html>
