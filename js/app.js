@@ -907,6 +907,40 @@ function vincularEventos() {
     }
   });
 
+  document.getElementById('btn-copiar-diagnostico')?.addEventListener('click', async () => {
+    try {
+      const pendencias = await contarPendenciasSync();
+      const swRegs = 'serviceWorker' in navigator
+        ? await navigator.serviceWorker.getRegistrations()
+        : [];
+
+      const diagnostico = {
+        app: 'Diário de Bordo',
+        versaoCache: APP_CONFIG.cacheName,
+        geradoEm: new Date().toISOString(),
+        online: navigator.onLine,
+        registrosLocais: estado.registrosCache.length,
+        pendenciasSync: pendencias,
+        perfilGestor: estado.vinculosGestao.length > 0,
+        serviceWorkerAtivo: swRegs.some((r) => Boolean(r.active)),
+        permissaoNotificacao: 'Notification' in window ? Notification.permission : 'indisponivel',
+        navegador: navigator.userAgent
+      };
+
+      await navigator.clipboard.writeText(JSON.stringify(diagnostico, null, 2));
+      mostrarToast({
+        titulo: 'Diagnóstico copiado',
+        mensagem: 'Relatório técnico copiado. Basta colar no WhatsApp do suporte.',
+        tipo: 'info'
+      });
+    } catch {
+      mostrarToast({
+        titulo: 'Não foi possível copiar',
+        mensagem: 'Seu navegador bloqueou o acesso à área de transferência.'
+      });
+    }
+  });
+
   document.getElementById('btn-marcar-folga-hoje')?.addEventListener('click', () => {
     abrirModalNovoRegistroUI({
       dataInicialISO: obterHojeISO(),
