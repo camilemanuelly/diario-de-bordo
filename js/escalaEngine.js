@@ -1,12 +1,82 @@
+// @ts-check
 import { APP_CONFIG, PATENTES_BORDO } from './config.js';
 
 const MS_POR_DIA = 86_400_000;
 const MAX_DIAS_PROJECAO = 365;
+const MAX_DIAS_REGISTRO = 365;
 const REGEX_DATA_CIVIL = /^(\d{4})-(\d{2})-(\d{2})/;
+
+/**
+ * @typedef {'Embarque' | 'Porto' | 'Folga' | 'Atestado'} TipoRegistro
+ * @typedef {'Embarque' | 'Porto' | 'Folga' | 'Atestado' | 'PrevTrabalho' | 'PrevFolga'} TipoDiaCalendario
+ *
+ * @typedef {Object} RegistroEscala
+ * @property {string | number} [id]
+ * @property {string} [userId]
+ * @property {string} [user_id]
+ * @property {TipoRegistro} tipo
+ * @property {string} data_inicio
+ * @property {string} data_fim
+ * @property {number} [dias_totais]
+ * @property {string | null} [observacao]
+ * @property {boolean} [sincronizado]
+ * @property {boolean} [erroNegocio]
+ *
+ * @typedef {Object} RegraEscalaNormalizada
+ * @property {number} diasTrab
+ * @property {number} diasFolg
+ * @property {number} proporcao
+ *
+ * @typedef {Object} DiaResolvido
+ * @property {string} dataIso
+ * @property {TipoRegistro} estadoEfetivo
+ * @property {'Embarque' | 'Porto' | 'Folga' | null} estadoOperacionalBase
+ * @property {boolean} temAtestado
+ * @property {boolean} contaComoTrabalho
+ * @property {boolean} contaComoFolga
+ * @property {boolean} congelaCiclo
+ * @property {RegistroEscala | null} registroOperacional
+ * @property {RegistroEscala | null} registroAtestado
+ * @property {RegistroEscala[]} registrosDoDia
+ *
+ * @typedef {Object} MetricasFolga
+ * @property {number} diasTrabalhados
+ * @property {number} folgasGeradas
+ * @property {number} folgasGozadas
+ * @property {number} saldo
+ *
+ * @typedef {Object} DiaCalendarioUI
+ * @property {TipoDiaCalendario} tipo
+ * @property {string} observacao
+ * @property {boolean} real
+ * @property {boolean} temAtestado
+ * @property {RegistroEscala | null} registro
+ *
+ * @typedef {Object} PrevisaoEscala
+ * @property {boolean} temHistorico
+ * @property {string | null} inicioProximaFolga
+ * @property {string | null} fimProximaFolga
+ * @property {string | null} retornoAoTrabalho
+ * @property {number | null} diasParaFolga
+ * @property {number | null} diasParaRetorno
+ * @property {boolean} temFolgaHoje
+ * @property {boolean} chegouOuPassouPrevisao
+ *
+ * @typedef {Object} ResultadoCalendario
+ * @property {Record<string, DiaCalendarioUI>} mapaDias
+ * @property {PrevisaoEscala} previsao
+ *
+ * @typedef {Object} ResultadoValidacaoSobreposicao
+ * @property {boolean} valido
+ * @property {RegistroEscala | null} conflitoCom
+ * @property {string | null} mensagem
+ */
 
 /**
  * Converte data civil 'YYYY-MM-DD' (ou timestamp ISO 'YYYY-MM-DDTHH:mm...')
  * em objeto Date UTC 00:00:00.000 sem desvio de fuso horário.
+ * @param {string} [isoStr]
+ * @returns {Date}
  */
 export function parseISODateLocal(isoStr) {
   if (!isoStr || typeof isoStr !== 'string') {
@@ -21,6 +91,10 @@ export function parseISODateLocal(isoStr) {
   return new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
 }
 
+/**
+ * @param {Date} dateObj
+ * @returns {string}
+ */
 export function formatISODateLocal(dateObj) {
   const ano = dateObj.getUTCFullYear();
   const mes = String(dateObj.getUTCMonth() + 1).padStart(2, '0');
@@ -28,6 +102,10 @@ export function formatISODateLocal(dateObj) {
   return `${ano}-${mes}-${dia}`;
 }
 
+/**
+ * @param {Date} [dataRef]
+ * @returns {string}
+ */
 export function obterHojeISO(dataRef = new Date()) {
   const ano = dataRef.getFullYear();
   const mes = String(dataRef.getMonth() + 1).padStart(2, '0');
@@ -35,16 +113,29 @@ export function obterHojeISO(dataRef = new Date()) {
   return `${ano}-${mes}-${dia}`;
 }
 
+/**
+ * @param {string} isoStr
+ * @param {number} deltaDias
+ * @returns {string}
+ */
 export function adicionarDiasISO(isoStr, deltaDias) {
   const d = parseISODateLocal(isoStr);
   d.setUTCDate(d.getUTCDate() + deltaDias);
   return formatISODateLocal(d);
 }
 
+/**
+ * @param {string} isoStr
+ * @returns {string}
+ */
 export function subtrairUmDiaISO(isoStr) {
   return adicionarDiasISO(isoStr, -1);
 }
 
+/**
+ * @param {string} [isoStr]
+ * @returns {string}
+ */
 export function formatarDataBR(isoStr) {
   if (!isoStr || typeof isoStr !== 'string') return '—';
   const match = REGEX_DATA_CIVIL.exec(isoStr.trim());
@@ -52,6 +143,11 @@ export function formatarDataBR(isoStr) {
   return `${match[3]}/${match[2]}/${match[1]}`;
 }
 
+/**
+ * @param {string} [inicio]
+ * @param {string} [fim]
+ * @returns {number}
+ */
 export function calcularDias(inicio, fim) {
   if (!inicio || !fim) return 0;
   const d1 = parseISODateLocal(inicio);
@@ -60,12 +156,21 @@ export function calcularDias(inicio, fim) {
   return diffDays > 0 ? diffDays : 0;
 }
 
+/**
+ * @param {string} origemIso
+ * @param {string} destinoIso
+ * @returns {number}
+ */
 export function diasEntreDatas(origemIso, destinoIso) {
   const d1 = parseISODateLocal(origemIso);
   const d2 = parseISODateLocal(destinoIso);
   return Math.trunc((d2.getTime() - d1.getTime()) / MS_POR_DIA);
 }
 
+/**
+ * @param {number | null | undefined} dias
+ * @returns {string}
+ */
 export function formatarContagemDias(dias) {
   if (dias === null || dias === undefined || Number.isNaN(dias)) return '';
   if (dias <= 0) return 'Hoje';
@@ -73,10 +178,14 @@ export function formatarContagemDias(dias) {
   return `Faltam ${dias} dias`;
 }
 
+/**
+ * @param {{ dias_trabalho?: number | string, dias_folga?: number | string, diasTrab?: number, diasFolg?: number } | null} [perfil]
+ * @returns {RegraEscalaNormalizada}
+ */
 export function normalizarRegraEscala(perfil = null) {
   const { diasTrabalho, diasFolga, minDias, maxDias } = APP_CONFIG.escalaPadrao;
-  const brutoTrab = parseInt(perfil?.dias_trabalho, 10);
-  const brutoFolg = parseInt(perfil?.dias_folga, 10);
+  const brutoTrab = parseInt(String(perfil?.dias_trabalho ?? perfil?.diasTrab ?? ''), 10);
+  const brutoFolg = parseInt(String(perfil?.dias_folga ?? perfil?.diasFolg ?? ''), 10);
 
   const diasTrab = Number.isFinite(brutoTrab)
     ? Math.min(maxDias, Math.max(minDias, brutoTrab))
@@ -93,12 +202,21 @@ export function normalizarRegraEscala(perfil = null) {
   };
 }
 
+/**
+ * @param {string} [codigo]
+ * @returns {string}
+ */
 export function normalizarCodigoPosto(codigo) {
   if (codigo === 'MMA') return 'MAM';
   if (codigo === 'MAF') return 'MAC';
   return codigo || '';
 }
 
+/**
+ * @param {string} [codigoPosto]
+ * @param {Record<string, any>} [patentes]
+ * @returns {any | null}
+ */
 export function obterPostoInfo(codigoPosto, patentes = PATENTES_BORDO) {
   const normalizado = normalizarCodigoPosto(codigoPosto);
   if (!normalizado) return null;
@@ -106,8 +224,139 @@ export function obterPostoInfo(codigoPosto, patentes = PATENTES_BORDO) {
 }
 
 /**
- * Calcula saldo de folgas usando aritmética inteira exata:
+ * Ordena registros de forma determinística por data_inicio e desempate por id.
+ * @param {RegistroEscala[]} registros
+ * @returns {RegistroEscala[]}
+ */
+function ordenarRegistrosDeterministico(registros) {
+  return [...registros].sort((a, b) => {
+    if (a.data_inicio !== b.data_inicio) {
+      return (a.data_inicio || '').localeCompare(b.data_inicio || '');
+    }
+    return String(a.id ?? '').localeCompare(String(b.id ?? ''));
+  });
+}
+
+/**
+ * Fonte única de verdade (Day-State Resolution):
+ * Constrói um Bounded Sparse Map de datas civis YYYY-MM-DD com a precedência operacional:
+ * Atestado suspende a contagem de trabalho/folga e congela o ciclo sem apagar o registro operacional base.
+ * @param {RegistroEscala[]} [registros]
+ * @returns {Map<string, DiaResolvido>}
+ */
+export function resolverLinhaDoTempoDiaria(registros = []) {
+  /** @type {Map<string, RegistroEscala[]>} */
+  const registrosPorDia = new Map();
+  const ordenados = ordenarRegistrosDeterministico(registros);
+
+  for (const reg of ordenados) {
+    if (!reg?.data_inicio || !reg?.data_fim) continue;
+    const cur = parseISODateLocal(reg.data_inicio);
+    const fim = parseISODateLocal(reg.data_fim);
+    let guardaDias = 0;
+
+    while (cur.getTime() <= fim.getTime() && guardaDias < MAX_DIAS_REGISTRO) {
+      const iso = formatISODateLocal(cur);
+      let lista = registrosPorDia.get(iso);
+      if (!lista) {
+        lista = [];
+        registrosPorDia.set(iso, lista);
+      }
+      lista.push(reg);
+      cur.setUTCDate(cur.getUTCDate() + 1);
+      guardaDias++;
+    }
+  }
+
+  /** @type {Map<string, DiaResolvido>} */
+  const linhaDoTempo = new Map();
+  const datasOrdenadas = [...registrosPorDia.keys()].sort();
+
+  for (const dataIso of datasOrdenadas) {
+    const lista = registrosPorDia.get(dataIso) || [];
+    const registroAtestado = lista.find((r) => r.tipo === 'Atestado') || null;
+    const registroOperacional = lista.find((r) => r.tipo !== 'Atestado') || null;
+
+    const estadoOperacionalBase = registroOperacional
+      ? /** @type {'Embarque' | 'Porto' | 'Folga'} */ (registroOperacional.tipo)
+      : null;
+
+    const temAtestado = Boolean(registroAtestado);
+    /** @type {TipoRegistro} */
+    const estadoEfetivo = temAtestado
+      ? 'Atestado'
+      : (estadoOperacionalBase || 'Atestado');
+
+    const contaComoTrabalho =
+      !temAtestado && (estadoEfetivo === 'Embarque' || estadoEfetivo === 'Porto');
+    const contaComoFolga = !temAtestado && estadoEfetivo === 'Folga';
+    const congelaCiclo = temAtestado;
+
+    linhaDoTempo.set(dataIso, {
+      dataIso,
+      estadoEfetivo,
+      estadoOperacionalBase,
+      temAtestado,
+      contaComoTrabalho,
+      contaComoFolga,
+      congelaCiclo,
+      registroOperacional,
+      registroAtestado,
+      registrosDoDia: lista
+    });
+  }
+
+  return linhaDoTempo;
+}
+
+/**
+ * Valida localmente no cliente a mesma restrição física do Postgres (`excl_escalas_sem_sobreposicao_operacional`):
+ * Embarque, Porto e Folga não podem colidir entre si; Atestado pode coexistir com qualquer registro.
+ * @param {{ editId?: string | number | null, id?: string | number | null, tipo: TipoRegistro, data_inicio: string, data_fim: string }} candidato
+ * @param {RegistroEscala[]} [registrosExistentes]
+ * @returns {ResultadoValidacaoSobreposicao}
+ */
+export function validarSobreposicaoLocal(candidato, registrosExistentes = []) {
+  if (!candidato || candidato.tipo === 'Atestado') {
+    return { valido: true, conflitoCom: null, mensagem: null };
+  }
+
+  const idIgnorar = candidato.editId ?? candidato.id ?? null;
+  const inicioCand = candidato.data_inicio;
+  const fimCand = candidato.data_fim;
+
+  if (!inicioCand || !fimCand || fimCand < inicioCand) {
+    return {
+      valido: false,
+      conflitoCom: null,
+      mensagem: 'A data final deve ser igual ou posterior à data inicial.'
+    };
+  }
+
+  for (const reg of registrosExistentes) {
+    if (!reg || reg.tipo === 'Atestado') continue;
+    if (idIgnorar !== null && String(reg.id) === String(idIgnorar)) continue;
+    if (!reg.data_inicio || !reg.data_fim) continue;
+
+    const haSobreposicao = inicioCand <= reg.data_fim && fimCand >= reg.data_inicio;
+    if (haSobreposicao) {
+      return {
+        valido: false,
+        conflitoCom: reg,
+        mensagem: `Este período colide com o registro de ${reg.tipo} (${formatarDataBR(reg.data_inicio)} a ${formatarDataBR(reg.data_fim)}).`
+      };
+    }
+  }
+
+  return { valido: true, conflitoCom: null, mensagem: null };
+}
+
+/**
+ * Calcula saldo de folgas usando a resolução diária canônica e aritmética inteira exata:
  * floor((diasTrabalhados * diasFolg) / diasTrab) — sem erro de ponto flutuante IEEE-754.
+ * @param {RegistroEscala[]} [registros]
+ * @param {Partial<RegraEscalaNormalizada> & { dias_trabalho?: number, dias_folga?: number }} [regraEscala]
+ * @returns {MetricasFolga}
  */
 export function calcularMetricasFolga(registros = [], regraEscala = normalizarRegraEscala()) {
   const { diasTrab, diasFolg } = normalizarRegraEscala({
@@ -115,20 +364,17 @@ export function calcularMetricasFolga(registros = [], regraEscala = normalizarRe
     dias_folga: regraEscala?.diasFolg ?? regraEscala?.dias_folga
   });
 
+  const linhaDoTempo = resolverLinhaDoTempoDiaria(registros);
+
   let diasTrabalhados = 0;
   let diasFolgaGozada = 0;
 
-  for (const item of registros) {
-    const duracao = Number.isFinite(Number(item.dias_totais)) && Number(item.dias_totais) > 0
-      ? Math.trunc(Number(item.dias_totais))
-      : calcularDias(item.data_inicio, item.data_fim);
-
-    if (item.tipo === 'Embarque' || item.tipo === 'Porto') {
-      diasTrabalhados += duracao;
-    } else if (item.tipo === 'Folga') {
-      diasFolgaGozada += duracao;
+  for (const dia of linhaDoTempo.values()) {
+    if (dia.contaComoTrabalho) {
+      diasTrabalhados++;
+    } else if (dia.contaComoFolga) {
+      diasFolgaGozada++;
     }
-    // Atestado não entra nem em diasTrabalhados nem em diasFolgaGozada
   }
 
   const folgasGeradas = Math.floor((diasTrabalhados * diasFolg) / diasTrab);
@@ -142,19 +388,15 @@ export function calcularMetricasFolga(registros = [], regraEscala = normalizarRe
   };
 }
 
-function ehDiaApenasAtestado(mapaReal, isoDate) {
-  const lista = mapaReal.get(isoDate);
-  if (!lista || lista.length === 0) return false;
-  return lista.every((item) => item.tipo === 'Atestado');
-}
-
-function pegarTipoOperacionalDoDia(mapaReal, isoDate) {
-  const lista = mapaReal.get(isoDate);
-  if (!lista || lista.length === 0) return null;
-  const operacional = lista.find((item) => item.tipo !== 'Atestado');
-  return operacional ? operacional.tipo : null;
-}
-
+/**
+ * @param {Object} [params]
+ * @param {RegistroEscala[]} [params.registros]
+ * @param {Partial<RegraEscalaNormalizada> & { dias_trabalho?: number, dias_folga?: number }} [params.regraEscala]
+ * @param {string} [params.hojeIso]
+ * @param {string | null} [params.avisoDispensadoData]
+ * @param {string | null} [params.continuaTrabalhandoHoje]
+ * @returns {ResultadoCalendario}
+ */
 export function gerarMapaCalendarioEPrevisao({
   registros = [],
   regraEscala = normalizarRegraEscala(),
@@ -162,55 +404,53 @@ export function gerarMapaCalendarioEPrevisao({
   avisoDispensadoData = null,
   continuaTrabalhandoHoje = null
 } = {}) {
+  /** @type {Map<string, { tipo: TipoDiaCalendario, real: boolean, registro: RegistroEscala | null, temAtestado?: boolean, observacao?: string }>} */
   const mapa = new Map();
-  const mapaReal = new Map();
   const { diasTrab, diasFolg } = normalizarRegraEscala({
     dias_trabalho: regraEscala?.diasTrab ?? regraEscala?.dias_trabalho,
     dias_folga: regraEscala?.diasFolg ?? regraEscala?.dias_folga
   });
 
-  const ordenados = [...registros].sort((a, b) => {
-    if (a.data_inicio !== b.data_inicio) {
-      return (a.data_inicio || '').localeCompare(b.data_inicio || '');
-    }
-    return String(a.id ?? '').localeCompare(String(b.id ?? ''));
-  });
+  const ordenados = ordenarRegistrosDeterministico(registros);
+  const linhaDoTempo = resolverLinhaDoTempoDiaria(ordenados);
+  const datasReais = [...linhaDoTempo.keys()].sort();
+  const ultimaDataReal = datasReais.length > 0 ? datasReais[datasReais.length - 1] : null;
 
-  let ultimaDataReal = null;
+  for (const [iso, dia] of linhaDoTempo.entries()) {
+    const tipoExibicao = dia.estadoOperacionalBase || 'Atestado';
+    const regExibicao = dia.registroOperacional || dia.registroAtestado;
+    const baseObs = dia.registroOperacional?.observacao || '';
+    const obsAtestado = dia.registroAtestado?.observacao || '';
 
-  for (const reg of ordenados) {
-    if (!reg.data_inicio || !reg.data_fim) continue;
-    const cur = parseISODateLocal(reg.data_inicio);
-    const fim = parseISODateLocal(reg.data_fim);
+    const observacaoFinal = dia.temAtestado && dia.estadoOperacionalBase
+      ? [baseObs, obsAtestado ? `Atestado: ${obsAtestado}` : 'Atestado'].filter(Boolean).join(' · ')
+      : (regExibicao?.observacao || '');
 
-    while (cur.getTime() <= fim.getTime()) {
-      const iso = formatISODateLocal(cur);
-      if (!mapaReal.has(iso)) mapaReal.set(iso, []);
-      mapaReal.get(iso).push(reg);
-
-      if (!mapa.has(iso) || reg.tipo !== 'Atestado') {
-        mapa.set(iso, { tipo: reg.tipo, real: true, registro: reg });
-      }
-
-      if (!ultimaDataReal || iso > ultimaDataReal) {
-        ultimaDataReal = iso;
-      }
-      cur.setUTCDate(cur.getUTCDate() + 1);
-    }
+    mapa.set(iso, {
+      tipo: tipoExibicao,
+      real: true,
+      registro: regExibicao,
+      temAtestado: dia.temAtestado,
+      observacao: observacaoFinal
+    });
   }
 
+  /** @type {string | null} */
   let previsaoInicioFolga = null;
+  /** @type {string | null} */
   let previsaoFimFolga = null;
+  /** @type {string | null} */
   let retornoAoTrabalho = null;
+  let cicloAtualTemAtestado = false;
 
   if (ultimaDataReal) {
-    let tipoUltimo = pegarTipoOperacionalDoDia(mapaReal, ultimaDataReal);
+    let tipoUltimo = linhaDoTempo.get(ultimaDataReal)?.estadoOperacionalBase || null;
 
     if (!tipoUltimo) {
       const cursorBusca = parseISODateLocal(ultimaDataReal);
       for (let i = 0; i < 365; i++) {
         cursorBusca.setUTCDate(cursorBusca.getUTCDate() - 1);
-        const tipoBusca = pegarTipoOperacionalDoDia(mapaReal, formatISODateLocal(cursorBusca));
+        const tipoBusca = linhaDoTempo.get(formatISODateLocal(cursorBusca))?.estadoOperacionalBase || null;
         if (tipoBusca) {
           tipoUltimo = tipoBusca;
           break;
@@ -224,11 +464,12 @@ export function gerarMapaCalendarioEPrevisao({
 
       for (let guard = 0; guard < 3660; guard++) {
         const iso = formatISODateLocal(cursor);
-        if (ehDiaApenasAtestado(mapaReal, iso)) {
+        const dia = linhaDoTempo.get(iso);
+        if (dia?.congelaCiclo) {
           cursor.setUTCDate(cursor.getUTCDate() - 1);
           continue;
         }
-        if (pegarTipoOperacionalDoDia(mapaReal, iso) === 'Folga') {
+        if (dia?.contaComoFolga) {
           diasFolgaJaCumpridos++;
           cursor.setUTCDate(cursor.getUTCDate() - 1);
         } else {
@@ -246,7 +487,7 @@ export function gerarMapaCalendarioEPrevisao({
 
       for (let i = 0; i < restanteFolga; i++) {
         const iso = formatISODateLocal(proxCursor);
-        if (!mapa.has(iso)) mapa.set(iso, { tipo: 'PrevFolga', real: false });
+        if (!mapa.has(iso)) mapa.set(iso, { tipo: 'PrevFolga', real: false, registro: null });
         previsaoFimFolga = iso;
         proxCursor.setUTCDate(proxCursor.getUTCDate() + 1);
       }
@@ -255,7 +496,7 @@ export function gerarMapaCalendarioEPrevisao({
 
       for (let j = 0; j < diasTrab; j++) {
         const iso = formatISODateLocal(proxCursor);
-        if (!mapa.has(iso)) mapa.set(iso, { tipo: 'PrevTrabalho', real: false });
+        if (!mapa.has(iso)) mapa.set(iso, { tipo: 'PrevTrabalho', real: false, registro: null });
         proxCursor.setUTCDate(proxCursor.getUTCDate() + 1);
       }
 
@@ -264,7 +505,7 @@ export function gerarMapaCalendarioEPrevisao({
       }
       for (let k = 0; k < diasFolg; k++) {
         const iso = formatISODateLocal(proxCursor);
-        if (!mapa.has(iso)) mapa.set(iso, { tipo: 'PrevFolga', real: false });
+        if (!mapa.has(iso)) mapa.set(iso, { tipo: 'PrevFolga', real: false, registro: null });
         if (!previsaoFimFolga || restanteFolga === 0) {
           previsaoFimFolga = iso;
         }
@@ -276,12 +517,13 @@ export function gerarMapaCalendarioEPrevisao({
 
       for (let guard = 0; guard < 3660; guard++) {
         const iso = formatISODateLocal(cursor);
-        if (ehDiaApenasAtestado(mapaReal, iso)) {
+        const dia = linhaDoTempo.get(iso);
+        if (dia?.congelaCiclo) {
+          cicloAtualTemAtestado = true;
           cursor.setUTCDate(cursor.getUTCDate() - 1);
           continue;
         }
-        const t = pegarTipoOperacionalDoDia(mapaReal, iso);
-        if (t && t !== 'Folga') {
+        if (dia?.contaComoTrabalho) {
           diasOperacaoJaCumpridos++;
           cursor.setUTCDate(cursor.getUTCDate() - 1);
         } else {
@@ -299,7 +541,8 @@ export function gerarMapaCalendarioEPrevisao({
         const cEmb = new Date(inicioEmb.getTime());
         while (cEmb.getTime() <= fimOuUltima.getTime()) {
           const isoEmb = formatISODateLocal(cEmb);
-          if (!ehDiaApenasAtestado(mapaReal, isoEmb)) {
+          const diaEmb = linhaDoTempo.get(isoEmb);
+          if (!diaEmb?.congelaCiclo) {
             diasDesdeEmbarque++;
           }
           cEmb.setUTCDate(cEmb.getUTCDate() + 1);
@@ -316,7 +559,7 @@ export function gerarMapaCalendarioEPrevisao({
       const restanteTrabalho = Math.max(0, diasBaseAteFolga - diasOperacaoJaCumpridos);
       for (let i = 0; i < restanteTrabalho; i++) {
         const iso = formatISODateLocal(proxCursor);
-        if (!mapa.has(iso)) mapa.set(iso, { tipo: 'PrevTrabalho', real: false });
+        if (!mapa.has(iso)) mapa.set(iso, { tipo: 'PrevTrabalho', real: false, registro: null });
         proxCursor.setUTCDate(proxCursor.getUTCDate() + 1);
       }
 
@@ -326,7 +569,7 @@ export function gerarMapaCalendarioEPrevisao({
         diasProjetadosAteHoje < MAX_DIAS_PROJECAO
       ) {
         const iso = formatISODateLocal(proxCursor);
-        if (!mapa.has(iso)) mapa.set(iso, { tipo: 'PrevTrabalho', real: false });
+        if (!mapa.has(iso)) mapa.set(iso, { tipo: 'PrevTrabalho', real: false, registro: null });
         proxCursor.setUTCDate(proxCursor.getUTCDate() + 1);
         diasProjetadosAteHoje++;
       }
@@ -334,7 +577,7 @@ export function gerarMapaCalendarioEPrevisao({
       previsaoInicioFolga = formatISODateLocal(proxCursor);
       for (let j = 0; j < diasFolg; j++) {
         const iso = formatISODateLocal(proxCursor);
-        if (!mapa.has(iso)) mapa.set(iso, { tipo: 'PrevFolga', real: false });
+        if (!mapa.has(iso)) mapa.set(iso, { tipo: 'PrevFolga', real: false, registro: null });
         previsaoFimFolga = iso;
         proxCursor.setUTCDate(proxCursor.getUTCDate() + 1);
       }
@@ -344,15 +587,16 @@ export function gerarMapaCalendarioEPrevisao({
   }
 
   const tipoOperacionalRef = ultimaDataReal
-    ? (pegarTipoOperacionalDoDia(mapaReal, ultimaDataReal) || 'Embarque')
+    ? (linhaDoTempo.get(ultimaDataReal)?.estadoOperacionalBase || 'Embarque')
     : 'Embarque';
 
-  const tipoHoje = pegarTipoOperacionalDoDia(mapaReal, hojeIso);
-  const hojeTemTrabalhoReal = Boolean(tipoHoje && tipoHoje !== 'Folga');
+  const diaHoje = linhaDoTempo.get(hojeIso);
+  const hojeTemTrabalhoReal = Boolean(diaHoje?.contaComoTrabalho);
 
   const assumindoTrabalhoAteHoje =
-    (continuaTrabalhandoHoje === hojeIso || hojeTemTrabalhoReal) &&
-    !registros.some((r) => r.tipo === 'Folga' && r.data_inicio <= hojeIso && r.data_fim >= hojeIso);
+    (continuaTrabalhandoHoje === hojeIso || (hojeTemTrabalhoReal && !cicloAtualTemAtestado)) &&
+    !diaHoje?.contaComoFolga &&
+    diaHoje?.estadoOperacionalBase !== 'Folga';
 
   if (assumindoTrabalhoAteHoje && tipoOperacionalRef !== 'Folga') {
     const cursorTrab = ultimaDataReal ? parseISODateLocal(ultimaDataReal) : parseISODateLocal(hojeIso);
@@ -361,9 +605,10 @@ export function gerarMapaCalendarioEPrevisao({
 
     while (cursorTrab.getTime() <= hojeDate.getTime()) {
       const isoT = formatISODateLocal(cursorTrab);
-      const temFolgaNoDia = mapaReal.get(isoT)?.some((r) => r.tipo === 'Folga');
+      const diaT = linhaDoTempo.get(isoT);
+      const temFolgaNoDia = diaT?.estadoOperacionalBase === 'Folga';
       if (!temFolgaNoDia) {
-        const jaTemReal = mapa.has(isoT) && mapa.get(isoT).real;
+        const jaTemReal = mapa.has(isoT) && Boolean(mapa.get(isoT)?.real);
         if (!jaTemReal) {
           mapa.set(isoT, { tipo: tipoOperacionalRef, real: true, registro: null });
         }
@@ -385,9 +630,9 @@ export function gerarMapaCalendarioEPrevisao({
     const folgaCursor = new Date(amanhaDate.getTime());
     for (let f = 0; f < diasFolg; f++) {
       const isoF = formatISODateLocal(folgaCursor);
-      const temRegistroRealF = mapa.has(isoF) && mapa.get(isoF).real;
+      const temRegistroRealF = mapa.has(isoF) && Boolean(mapa.get(isoF)?.real);
       if (!temRegistroRealF) {
-        mapa.set(isoF, { tipo: 'PrevFolga', real: false });
+        mapa.set(isoF, { tipo: 'PrevFolga', real: false, registro: null });
       }
       previsaoFimFolga = isoF;
       folgaCursor.setUTCDate(folgaCursor.getUTCDate() + 1);
@@ -395,33 +640,7 @@ export function gerarMapaCalendarioEPrevisao({
     retornoAoTrabalho = formatISODateLocal(folgaCursor);
   }
 
-  for (const [isoKey, listaRegs] of mapaReal.entries()) {
-    const regAtestado = listaRegs.find((r) => r.tipo === 'Atestado');
-    if (regAtestado) {
-      const atual = mapa.get(isoKey);
-      const obsAtestado = regAtestado.observacao || '';
-      const outrosTipos = listaRegs.filter((r) => r.tipo !== 'Atestado').map((r) => r.tipo);
-
-      if (outrosTipos.length === 0) {
-        mapa.set(isoKey, {
-          tipo: 'Atestado',
-          real: true,
-          registro: regAtestado,
-          observacao: obsAtestado
-        });
-      } else {
-        const baseObs = atual?.registro?.observacao || '';
-        mapa.set(isoKey, {
-          ...(atual || { tipo: outrosTipos[0], real: true, registro: regAtestado }),
-          temAtestado: true,
-          observacao: [baseObs, obsAtestado ? `Atestado: ${obsAtestado}` : 'Atestado']
-            .filter(Boolean)
-            .join(' · ')
-        });
-      }
-    }
-  }
-
+  /** @type {Record<string, DiaCalendarioUI>} */
   const mapaDias = {};
   for (const [isoKey, valor] of mapa.entries()) {
     mapaDias[isoKey] = {
@@ -433,9 +652,7 @@ export function gerarMapaCalendarioEPrevisao({
     };
   }
 
-  const temFolgaHoje = registros.some(
-    (r) => r.tipo === 'Folga' && r.data_inicio <= hojeIso && r.data_fim >= hojeIso
-  );
+  const temFolgaHoje = diaHoje?.estadoOperacionalBase === 'Folga';
 
   const chegouOuPassouPrevisao = Boolean(
     !temFolgaHoje &&
