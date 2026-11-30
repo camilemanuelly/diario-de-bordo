@@ -28,9 +28,22 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
+          cache: 'npm'
+
+      - name: Instalar dependências
+        run: npm ci
+
+      - name: Validar tipagem (Typecheck)
+        run: npm run typecheck
 
       - name: Rodar testes unitários
         run: npm test
+
+      - name: Instalar Chromium do Playwright
+        run: npx playwright install --with-deps chromium
+
+      - name: Rodar testes E2E (Playwright)
+        run: npx playwright test
 
   deploy:
     needs: test
@@ -51,4 +64,3 @@ jobs:
       - name: Publicar no GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
-
