@@ -25,6 +25,7 @@ export function escaparHTML(valor) {
 
 export function urlAvatarSegura(url) {
   if (!url || typeof url !== 'string') return null;
+  if (url.startsWith('blob:') || url.startsWith('data:')) return url;
   try {
     const parsed = new URL(url);
     return parsed.protocol === 'https:' ? parsed.href : null;
@@ -129,13 +130,13 @@ export function definirMensagemAuth(texto) {
   if (msgEl) msgEl.innerText = texto || '';
 }
 
-export function renderizarPerfilUI({ perfil, usuario }) {
+export function renderizarPerfilUI({ perfil, usuario, avatarUrlResolvida = null }) {
   const { diasTrab, diasFolg } = normalizarRegraEscala(perfil);
   const nome = perfil?.nome_exibicao || 'Sem nome definido';
   const empresa = perfil?.empresa || '—';
   const embarcacao = (perfil?.embarcacao || '').trim();
   const admissao = perfil?.data_admissao ? formatarDataBR(perfil.data_admissao) : '—';
-  const avatarUrl = urlAvatarSegura(perfil?.avatar_url);
+  const avatarUrl = urlAvatarSegura(avatarUrlResolvida || perfil?.avatar_url);
   const postoInfo = obterPostoInfo(perfil?.posto);
 
   document.getElementById('perfil-nome-exibicao').innerText = nome;
@@ -645,4 +646,3 @@ export function renderizarTabelaFrotaUI({
     tbody.appendChild(tr);
   }
 }
-

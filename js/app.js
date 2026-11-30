@@ -32,6 +32,7 @@ import {
   escutarMudancaAuth,
   limparEscalasUsuario,
   listarEscalasUsuario,
+  obterUrlAssinadaAvatar,
   obterClienteSupabase,
   obterSessaoAtual,
   sairDaConta,
@@ -258,6 +259,20 @@ function reconciliarEscalas({ escalasServidor, escalasLocais, filaPendente }) {
   return resultado;
 }
 
+async function atualizarAvatarAssinadoPerfil() {
+  const ref = estado.perfilAtual?.avatar_url;
+  if (!ref || !navigator.onLine) return;
+
+  const urlAssinada = await obterUrlAssinadaAvatar(ref);
+  if (urlAssinada && estado.perfilAtual?.avatar_url === ref) {
+    renderizarPerfilUI({
+      perfil: estado.perfilAtual,
+      usuario: estado.usuarioAtual,
+      avatarUrlResolvida: urlAssinada
+    });
+  }
+}
+
 async function carregarPerfilApp() {
   if (!estado.usuarioAtual) return;
   const userId = estado.usuarioAtual.id;
@@ -267,6 +282,7 @@ async function carregarPerfilApp() {
     if (perfilLocal) {
       estado.perfilAtual = perfilLocal;
       renderizarPerfilUI({ perfil: estado.perfilAtual, usuario: estado.usuarioAtual });
+      atualizarAvatarAssinadoPerfil();
     }
   } catch (erroIdb) {
     console.warn('[Perfil] Leitura local IDB falhou:', erroIdb);
@@ -290,6 +306,7 @@ async function carregarPerfilApp() {
       await salvarPerfilLocal(userId, perfilServidor);
       atualizarBannerOffline({ ativo: false });
       renderizarPerfilUI({ perfil: estado.perfilAtual, usuario: estado.usuarioAtual });
+      await atualizarAvatarAssinadoPerfil();
     }
   } catch (erro) {
     console.warn('[Perfil] Revalidação remota falhou:', erro);
@@ -837,6 +854,7 @@ function vincularEventos() {
       if (inputFoto) inputFoto.value = '';
       fecharFormulariosPerfilEConta();
       renderizarPerfilUI({ perfil: estado.perfilAtual, usuario: estado.usuarioAtual });
+      atualizarAvatarAssinadoPerfil();
       atualizarTelasDeEscala();
 
       if (fotoIgnoradaOffline) {
