@@ -4,6 +4,12 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test"
+    "test": "node --test tests/*.test.js",
+    "test:unit": "node --test tests/*.test.js",
+    "test:e2e": "npx --package @playwright/test playwright test",
+    "typecheck": "npx --package typescript tsc --noEmit"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.1"
   }
 }
