@@ -300,6 +300,9 @@
           </span>
         </div>
         <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+          <button type="button" id="btn-copiar-resumo-frota" class="btn-primary" style="padding: 6px 12px; font-size: 0.85rem;">
+            Copiar Resumo da Semana
+          </button>
           <select id="filtro-frota-embarcacao" class="btn-secondary" style="padding: 6px 10px; font-size: 0.85rem;">
             <option value="">Todas as embarcações</option>
           </select>
@@ -317,6 +320,8 @@
       <div id="frota-aviso-offline" style="display: none; color: #fde68a; font-size: 0.84rem; margin-bottom: 10px;">
         Modo offline: a consulta consolidada da frota exige conexão com o servidor.
       </div>
+
+      <div id="radar-rendicoes-frota" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-bottom: 16px;"></div>
 
       <div class="table-wrap">
         <table>

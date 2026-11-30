@@ -1,11 +1,13 @@
 // @ts-check
 import {
+  calcularDias,
   formatarContagemDias,
   formatarDataBR,
   normalizarCodigoPosto,
   normalizarRegraEscala,
   obterHojeISO,
-  obterPostoInfo
+  obterPostoInfo,
+  parseISODateLocal
 } from './escalaEngine.js';
 
 export function escaparHTML(valor) {
@@ -578,7 +580,80 @@ export function alternarPainelFrotaUI(ehGestor, resumoPapel = '') {
 }
 
 /**
- * Renderiza a tabela consolidada da frota com mascaramento visual LGPD para Atestados.
+ * Calcula os indicadores do Radar de Rendições (7 e 15 dias) e disponíveis em terra.
+ * @param {Record<string, any>[]} registros
+ * @param {string} hojeIso
+ */
+function calcularRadarFrota(registros, hojeIso) {
+  const hojeDate = parseISODateLocal(hojeIso);
+  const msDia = 86400000;
+
+  /** @type {{ nome: string, posto: string, embarcacao: string, tipo: string, dataFim: string, diasRestantes: number, diasTotais: number }[]} */
+  const rendicoes7d = [];
+  /** @type {{ nome: string, posto: string, embarcacao: string, tipo: string, dataFim: string, diasRestantes: number, diasTotais: number }[]} */
+  const rendicoes15d = [];
+  /** @type {{ nome: string, posto: string, embarcacao: string, dataFim: string, diasRestantes: number }[]} */
+  const disponiveisTerra = [];
+  const atestadosAtivosIds = new Set();
+
+  for (const item of registros) {
+    if (!item?.data_inicio || !item?.data_fim) continue;
+    const ativoHoje = item.data_inicio <= hojeIso && item.data_fim >= hojeIso;
+    const fimDate = parseISODateLocal(item.data_fim);
+    if (!hojeDate || !fimDate) continue;
+
+    const diasRestantes = Math.round((fimDate.getTime() - hojeDate.getTime()) / msDia);
+    const nome = item.nome_exibicao || 'Tripulante';
+    const posto = normalizarCodigoPosto(item.posto);
+    const embarcacao = (item.embarcacao || '').trim() || 'Embarcação não informada';
+
+    if (item.tipo === 'Atestado' && ativoHoje) {
+      atestadosAtivosIds.add(item.user_id || nome);
+      continue;
+    }
+
+    if ((item.tipo === 'Embarque' || item.tipo === 'Porto') && diasRestantes >= 0 && diasRestantes <= 15) {
+      const entrada = {
+        nome,
+        posto,
+        embarcacao,
+        tipo: item.tipo,
+        dataFim: item.data_fim,
+        diasRestantes,
+        diasTotais: Number(item.dias_totais) || calcularDias(item.data_inicio, item.data_fim)
+      };
+      if (diasRestantes <= 7) {
+        rendicoes7d.push(entrada);
+      } else {
+        rendicoes15d.push(entrada);
+      }
+    }
+
+    if (item.tipo === 'Folga' && diasRestantes >= -2 && diasRestantes <= 7) {
+      disponiveisTerra.push({
+        nome,
+        posto,
+        embarcacao,
+        dataFim: item.data_fim,
+        diasRestantes
+      });
+    }
+  }
+
+  rendicoes7d.sort((a, b) => a.diasRestantes - b.diasRestantes);
+  rendicoes15d.sort((a, b) => a.diasRestantes - b.diasRestantes);
+  disponiveisTerra.sort((a, b) => a.diasRestantes - b.diasRestantes);
+
+  return {
+    rendicoes7d,
+    rendicoes15d,
+    disponiveisTerra,
+    totalAtestadosAtivos: atestadosAtivosIds.size
+  };
+}
+
+/**
+ * Renderiza o Radar de Rendições e a tabela consolidada da frota com mascaramento LGPD.
  * @param {{
  *   registros?: Record<string, any>[],
  *   filtroEmbarcacao?: string,
@@ -593,6 +668,7 @@ export function renderizarTabelaFrotaUI({
   offline = false
 } = {}) {
   const tbody = document.getElementById('lista-escalas-frota');
+  const radarEl = document.getElementById('radar-rendicoes-frota');
   const avisoOffline = document.getElementById('frota-aviso-offline');
   const selectEmb = /** @type {HTMLSelectElement | null} */ (document.getElementById('filtro-frota-embarcacao'));
   if (!tbody) return;
@@ -601,7 +677,6 @@ export function renderizarTabelaFrotaUI({
     avisoOffline.style.display = offline ? 'block' : 'none';
   }
 
-  // Atualiza opções de embarcações preservando a seleção atual
   if (selectEmb) {
     const embarcs = [...new Set(registros.map((r) => (r.embarcacao || '').trim()).filter(Boolean))].sort();
     const valorAtual = selectEmb.value;
@@ -617,6 +692,111 @@ export function renderizarTabelaFrotaUI({
     if (filtroTipo && item.tipo !== filtroTipo) return false;
     return true;
   });
+
+  // Renderiza o Radar de Rendições (7d, 15d e Disponíveis em Terra)
+  if (radarEl) {
+    const hojeIso = obterHojeISO();
+    const radar = calcularRadarFrota(filtrados, hojeIso);
+
+    const renderListaRendicao = (lista, corDestaque) => {
+      if (lista.length === 0) {
+        return `<p style="margin:6px 0 0; font-size:0.82rem; color:#94a3b8;">Nenhuma rendição prevista neste horizonte.</p>`;
+      }
+      return `<ul style="margin:8px 0 0; padding-left:16px; font-size:0.83rem; line-height:1.45; color:#e2e8f0;">
+        ${lista.map((r) => {
+          const prazo = r.diasRestantes === 0 ? 'vence hoje' : `em ${formatarContagemDias(r.diasRestantes)}`;
+          const postoTag = r.posto ? ` (${escaparHTML(r.posto)})` : '';
+          return `<li style="margin-bottom:4px;">
+            <strong>${escaparHTML(r.nome)}</strong>${postoTag} · <span style="color:${corDestaque};">${escaparHTML(r.embarcacao)}</span><br>
+            <span style="color:#94a3b8; font-size:0.79rem;">Fecha ${r.diasTotais}d em ${formatarDataBR(r.dataFim)} (${prazo})</span>
+          </li>`;
+        }).join('')}
+      </ul>`;
+    };
+
+    const renderListaTerra = (lista) => {
+      if (lista.length === 0) {
+        return `<p style="margin:6px 0 0; font-size:0.82rem; color:#94a3b8;">Nenhum tripulante concluindo folga nos próximos dias.</p>`;
+      }
+      return `<ul style="margin:8px 0 0; padding-left:16px; font-size:0.83rem; line-height:1.45; color:#e2e8f0;">
+        ${lista.map((t) => {
+          const statusFolga = t.diasRestantes < 0
+            ? `folga concluída em ${formatarDataBR(t.dataFim)}`
+            : t.diasRestantes === 0
+              ? 'conclui folga hoje'
+              : `conclui folga em ${formatarDataBR(t.dataFim)}`;
+          const postoTag = t.posto ? ` (${escaparHTML(t.posto)})` : '';
+          return `<li style="margin-bottom:4px;">
+            <strong>${escaparHTML(t.nome)}</strong>${postoTag}<br>
+            <span style="color:#86efac; font-size:0.79rem;">Apto para rendição · ${statusFolga}</span>
+          </li>`;
+        }).join('')}
+      </ul>`;
+    };
+
+    radarEl.innerHTML = `
+      <div style="background: rgba(248, 113, 113, 0.08); border: 1px solid rgba(248, 113, 113, 0.35); border-radius: 12px; padding: 12px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+          <strong style="color:#fca5a5; font-size:0.88rem;">Rendições Urgentes (7 dias)</strong>
+          <span class="tag" style="background:rgba(248,113,113,0.2); color:#fecaca;">${radar.rendicoes7d.length}</span>
+        </div>
+        ${renderListaRendicao(radar.rendicoes7d, '#fca5a5')}
+      </div>
+
+      <div style="background: rgba(251, 191, 36, 0.08); border: 1px solid rgba(251, 191, 36, 0.32); border-radius: 12px; padding: 12px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+          <strong style="color:#fde68a; font-size:0.88rem;">Planejamento (8 a 15 dias)</strong>
+          <span class="tag" style="background:rgba(251,191,36,0.18); color:#fde68a;">${radar.rendicoes15d.length}</span>
+        </div>
+        ${renderListaRendicao(radar.rendicoes15d, '#fde68a')}
+      </div>
+
+      <div style="background: rgba(74, 222, 128, 0.08); border: 1px solid rgba(74, 222, 128, 0.32); border-radius: 12px; padding: 12px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+          <strong style="color:#86efac; font-size:0.88rem;">Disponíveis em Terra</strong>
+          <span class="tag" style="background:rgba(74,222,128,0.18); color:#bbf7d0;">${radar.disponiveisTerra.length}</span>
+        </div>
+        ${renderListaTerra(radar.disponiveisTerra)}
+      </div>
+    `;
+
+    // Vincula o botão "Copiar Resumo da Semana" usando os dados já filtrados
+    const btnResumo = document.getElementById('btn-copiar-resumo-frota');
+    if (btnResumo) {
+      btnResumo.onclick = async () => {
+        const embarcsAfetadas = [...new Set(radar.rendicoes7d.map((r) => r.embarcacao))];
+        const listaEmbarcsTxt = embarcsAfetadas.length > 0 ? ` (${embarcsAfetadas.join(', ')})` : '';
+        const linhas = [
+          `*Resumo da Frota — Diário de Bordo* (${formatarDataBR(hojeIso)})`,
+          `Desembarques previstos (7 dias): ${radar.rendicoes7d.length} tripulante(s)${listaEmbarcsTxt}`,
+          `Rendições no radar (8 a 15 dias): ${radar.rendicoes15d.length} tripulante(s)`,
+          `Disponíveis em terra para render: ${radar.disponiveisTerra.length} tripulante(s)`,
+          `Atestados ativos (sigilo LGPD): ${radar.totalAtestadosAtivos} tripulante(s)`
+        ];
+
+        if (radar.rendicoes7d.length > 0) {
+          linhas.push('', '*Próximas rendições (7d):*');
+          for (const r of radar.rendicoes7d) {
+            linhas.push(`• ${r.nome}${r.posto ? ` (${r.posto})` : ''} — ${r.embarcacao} até ${formatarDataBR(r.dataFim)}`);
+          }
+        }
+
+        try {
+          await navigator.clipboard.writeText(linhas.join('\n'));
+          mostrarToast({
+            titulo: 'Resumo semanal copiado',
+            mensagem: 'Relatório da frota pronto para colar no WhatsApp da supervisão.',
+            tipo: 'info'
+          });
+        } catch {
+          mostrarToast({
+            titulo: 'Não foi possível copiar',
+            mensagem: 'Seu navegador bloqueou o acesso à área de transferência.'
+          });
+        }
+      };
+    }
+  }
 
   tbody.innerHTML = '';
   if (filtrados.length === 0) {
