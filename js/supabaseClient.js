@@ -5,7 +5,7 @@ let clientInstance = null;
 export function obterClienteSupabase() {
   if (clientInstance) return clientInstance;
 
-  const sdk = window.supabase;
+  const sdk = /** @type {any} */ (window).supabase;
   if (!sdk || typeof sdk.createClient !== 'function') {
     throw new Error('SDK do Supabase não foi carregado na página.');
   }

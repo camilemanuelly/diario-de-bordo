@@ -77,6 +77,9 @@ export function mostrarToast({ titulo = 'Aviso', mensagem = '', tipo = 'erro', r
   container.appendChild(toastEl);
 }
 
+/**
+ * @param {{ ativo?: boolean, salvoEm?: string | null }} [params]
+ */
 export function atualizarBannerOffline({ ativo, salvoEm = null } = {}) {
   const banner = document.getElementById('offline-banner');
   const texto = document.getElementById('offline-banner-texto');
