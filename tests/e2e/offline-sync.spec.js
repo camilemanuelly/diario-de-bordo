@@ -33,6 +33,7 @@ async function mockarBackendSupabase(page, opcoes = {}) {
             const builder = {
               select() { return builder; },
               eq(col, val) { ctx.filtros[col] = val; return builder; },
+              in() { return builder; },
               order() { return builder; },
               insert(rows) { ctx.op = 'INSERT'; ctx.payload = Array.isArray(rows) ? rows[0] : rows; return builder; },
               update(vals) { ctx.op = 'UPDATE'; ctx.payload = vals; return builder; },
@@ -102,6 +103,23 @@ async function mockarBackendSupabase(page, opcoes = {}) {
           dias_folga: 5
         }
       ])
+    });
+  });
+
+  // Mock de Vínculos de Gestão e Visão da Frota
+  await page.route('**/rest/v1/membros_organizacao**', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([])
+    });
+  });
+
+  await page.route('**/rest/v1/vw_escalas_frota**', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([])
     });
   });
 
@@ -267,12 +285,18 @@ test.describe('Ciclo Offline-First e Sincronização — Diário de Bordo', () =
       });
     });
 
+const promessaGetPull = page.waitForResponse(
+      (res) => res.url().includes('/rest/v1/escalas') && res.request().method() === 'GET'
+    );
+
     await context.setOffline(false);
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
 
     const detalheSync = await promessaSyncConcluido;
     expect(detalheSync.sincronizados).toBe(1);
     expect(detalheSync.errosNegocio).toBe(0);
+
+    await promessaGetPull;
 
     // A fila no IndexedDB esvaziou completamente
     fila = await lerSyncQueueNoBrowser(page);
@@ -282,7 +306,7 @@ test.describe('Ciclo Offline-First e Sincronização — Diário de Bordo', () =
     await expect(linhaTabela.locator('button[data-action="editar"]')).toHaveAttribute('data-id', '500');
     await expect(linhaTabela).not.toContainText('Pendente');
 
-    // Ordem HTTP: POST /escalas (Push) ocorreu estritamente ANTES do GET /escalas (Pull)
+   // Ordem HTTP: POST /escalas (Push) ocorreu estritamente ANTES do GET /escalas (Pull)
     const idxPost = servidor.logRequisicoes.indexOf('POST /escalas');
     const idxGet = servidor.logRequisicoes.indexOf('GET /escalas');
     expect(idxPost).toBeGreaterThanOrEqual(0);

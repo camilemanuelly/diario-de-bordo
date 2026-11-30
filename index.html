@@ -288,6 +288,53 @@
       </div>
     </section>
 
+<section id="secao-frota" class="block" style="display: none; border-color: rgba(56, 189, 248, 0.35);">
+      <div class="history-header" style="flex-wrap: wrap; gap: 10px;">
+        <div>
+          <h2 class="block-title" style="margin: 0;">Visão da Frota (Gestão)</h2>
+          <span id="frota-subtitulo" class="meta" style="font-size: 0.82rem;">
+            Acompanhamento consolidado da tripulação · Dados clínicos protegidos pela LGPD (Art. 11)
+          </span>
+        </div>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+          <select id="filtro-frota-embarcacao" class="btn-secondary" style="padding: 6px 10px; font-size: 0.85rem;">
+            <option value="">Todas as embarcações</option>
+          </select>
+          <select id="filtro-frota-tipo" class="btn-secondary" style="padding: 6px 10px; font-size: 0.85rem;">
+            <option value="">Todos os status</option>
+            <option value="Embarque">Embarque</option>
+            <option value="Porto">Porto</option>
+            <option value="Folga">Folga</option>
+            <option value="Atestado">Atestado</option>
+          </select>
+          <button type="button" id="btn-atualizar-frota" class="btn-secondary">Atualizar</button>
+        </div>
+      </div>
+
+      <div id="frota-aviso-offline" style="display: none; color: #fde68a; font-size: 0.84rem; margin-bottom: 10px;">
+        Modo offline: a consulta consolidada da frota exige conexão com o servidor.
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Tripulante</th>
+              <th>Embarcação</th>
+              <th>Tipo</th>
+              <th>Início</th>
+              <th>Fim</th>
+              <th>Dias</th>
+              <th>Observação</th>
+            </tr>
+          </thead>
+          <tbody id="lista-escalas-frota">
+            <tr><td colspan="7" style="text-align:center; color:#94a3b8;">Nenhum lançamento da equipe encontrado.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+    
     <button type="button" id="btn-novo-registro" class="fab-add">
       <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <line x1="12" y1="5" x2="12" y2="19"/>

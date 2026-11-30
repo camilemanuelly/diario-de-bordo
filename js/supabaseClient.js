@@ -271,6 +271,28 @@ export async function listarEscalasFrota() {
   if (error) throw error;
   return data || [];
 }
+
+/**
+ * Retorna os vínculos de gestão ('comandante' ou 'rh') do usuário logado.
+ * Retorna array vazio se o usuário for apenas tripulante comum.
+ * @param {string} userId
+ */
+export async function obterVinculosGestaoUsuario(userId) {
+  if (!userId) return [];
+  const sb = obterClienteSupabase();
+  const { data, error } = await sb
+    .from('membros_organizacao')
+    .select('id, organizacao_id, papel, embarcacao, organizacoes(nome)')
+    .eq('user_id', userId)
+    .in('papel', ['comandante', 'rh']);
+
+  if (error) {
+    console.warn('[Gestão] Falha ao consultar vínculos de gestão:', error);
+    return [];
+  }
+  return data || [];
+}
+
 export async function listarEscalasUsuario() {
   const sb = obterClienteSupabase();
   const { data, error } = await sb

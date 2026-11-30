@@ -559,3 +559,90 @@ export function resetarModalRegistroUI(embarcacaoPadrao = '') {
     obsInput.placeholder = embarcacaoPadrao ? `${embarcacaoPadrao} · Barcarena, etc.` : 'Barcarena, comboio, etc.';
   }
 }
+
+/**
+ * Exibe ou oculta o painel de gestão da frota conforme o papel do usuário.
+ * @param {boolean} ehGestor
+ * @param {string} [resumoPapel]
+ */
+export function alternarPainelFrotaUI(ehGestor, resumoPapel = '') {
+  const secao = document.getElementById('secao-frota');
+  const subtitulo = document.getElementById('frota-subtitulo');
+  if (!secao) return;
+
+  secao.style.display = ehGestor ? 'block' : 'none';
+  if (ehGestor && subtitulo && resumoPapel) {
+    subtitulo.textContent = `${resumoPapel} · Motivos clínicos de atestados são ocultados pela LGPD (Art. 11).`;
+  }
+}
+
+/**
+ * Renderiza a tabela consolidada da frota com mascaramento visual LGPD para Atestados.
+ * @param {{
+ *   registros?: Record<string, any>[],
+ *   filtroEmbarcacao?: string,
+ *   filtroTipo?: string,
+ *   offline?: boolean
+ * }} [params]
+ */
+export function renderizarTabelaFrotaUI({
+  registros = [],
+  filtroEmbarcacao = '',
+  filtroTipo = '',
+  offline = false
+} = {}) {
+  const tbody = document.getElementById('lista-escalas-frota');
+  const avisoOffline = document.getElementById('frota-aviso-offline');
+  const selectEmb = /** @type {HTMLSelectElement | null} */ (document.getElementById('filtro-frota-embarcacao'));
+  if (!tbody) return;
+
+  if (avisoOffline) {
+    avisoOffline.style.display = offline ? 'block' : 'none';
+  }
+
+  // Atualiza opções de embarcações preservando a seleção atual
+  if (selectEmb) {
+    const embarcs = [...new Set(registros.map((r) => (r.embarcacao || '').trim()).filter(Boolean))].sort();
+    const valorAtual = selectEmb.value;
+    selectEmb.innerHTML = `<option value="">Todas as embarcações</option>` +
+      embarcs.map((emb) => `<option value="${escaparHTML(emb)}">${escaparHTML(emb)}</option>`).join('');
+    if (embarcs.includes(valorAtual)) {
+      selectEmb.value = valorAtual;
+    }
+  }
+
+  const filtrados = registros.filter((item) => {
+    if (filtroEmbarcacao && (item.embarcacao || '').trim() !== filtroEmbarcacao) return false;
+    if (filtroTipo && item.tipo !== filtroTipo) return false;
+    return true;
+  });
+
+  tbody.innerHTML = '';
+  if (filtrados.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; color:#94a3b8;">Nenhum registro encontrado para os filtros selecionados.</td></tr>`;
+    return;
+  }
+
+  for (const item of filtrados) {
+    const tr = document.createElement('tr');
+    const nome = escaparHTML(item.nome_exibicao || 'Tripulante');
+    const posto = item.posto ? ` <span class="tag" style="font-size:0.72rem; padding:1px 6px;">${escaparHTML(normalizarCodigoPosto(item.posto))}</span>` : '';
+    const embarcacao = escaparHTML(item.embarcacao || '—');
+
+    const obsHtml = item.tipo === 'Atestado'
+      ? `<span style="color: #93c5fd; font-style: italic; font-size: 0.82rem;">Sigilo médico (LGPD)</span>`
+      : escaparHTML(item.observacao || '—');
+
+    tr.innerHTML = `
+      <td data-label="Tripulante">${nome}${posto}</td>
+      <td data-label="Embarcação">${embarcacao}</td>
+      <td data-label="Tipo"><span class="tag">${escaparHTML(item.tipo)}</span></td>
+      <td data-label="Início">${formatarDataBR(item.data_inicio)}</td>
+      <td data-label="Fim">${formatarDataBR(item.data_fim)}</td>
+      <td data-label="Dias"><strong>${Number(item.dias_totais) || 0}d</strong></td>
+      <td data-label="Observação">${obsHtml}</td>
+    `;
+    tbody.appendChild(tr);
+  }
+}
+

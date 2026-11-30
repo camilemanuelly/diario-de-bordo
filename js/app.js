@@ -36,7 +36,9 @@ import {
   obterSessaoAtual,
   sairDaConta,
   traduzirErroSupabase,
-  uploadAvatarUsuario
+  uploadAvatarUsuario,
+  listarEscalasFrota,
+  obterVinculosGestaoUsuario
 } from './supabaseClient.js';
 
 import {
@@ -57,7 +59,9 @@ import {
   renderizarMetricasUI,
   renderizarPerfilUI,
   renderizarTabelaEscalasUI,
-  selecionarTipoRegistroUI
+  selecionarTipoRegistroUI,
+  alternarPainelFrotaUI,
+  renderizarTabelaFrotaUI
 } from './ui.js';
 
 import {
@@ -84,6 +88,8 @@ const estado = {
   perfilAtual: null,
   /** @type {import('./escalaEngine.js').RegistroEscala[]} */
   registrosCache: [],
+  vinculosGestao: /** @type {any[]} */ ([]),
+  escalasFrotaCache: /** @type {any[]} */ ([]),
   mesReferencia: (() => {
     const d = new Date();
     d.setDate(1);
@@ -355,6 +361,62 @@ async function carregarEscalasApp(opcoes = { renderLocalPrimeiro: true }) {
   }
 }
 
+function atualizarTabelaFrotaComFiltros(offline = !navigator.onLine) {
+  const filtroEmbarcacao = /** @type {HTMLSelectElement | null} */ (document.getElementById('filtro-frota-embarcacao'))?.value || '';
+  const filtroTipo = /** @type {HTMLSelectElement | null} */ (document.getElementById('filtro-frota-tipo'))?.value || '';
+  renderizarTabelaFrotaUI({
+    registros: estado.escalasFrotaCache,
+    filtroEmbarcacao,
+    filtroTipo,
+    offline
+  });
+}
+
+async function carregarFrotaApp() {
+  if (!estado.usuarioAtual) {
+    estado.vinculosGestao = [];
+    estado.escalasFrotaCache = [];
+    alternarPainelFrotaUI(false);
+    return;
+  }
+
+  if (!navigator.onLine) {
+    if (estado.vinculosGestao.length > 0) {
+      alternarPainelFrotaUI(true);
+      atualizarTabelaFrotaComFiltros(true);
+    }
+    return;
+  }
+
+  try {
+    const vinculos = await obterVinculosGestaoUsuario(estado.usuarioAtual.id);
+    estado.vinculosGestao = vinculos;
+
+    if (vinculos.length === 0) {
+      estado.escalasFrotaCache = [];
+      alternarPainelFrotaUI(false);
+      return;
+    }
+
+    const resumo = vinculos
+      .map((v) => {
+        const orgNome = v.organizacoes?.nome || 'Organização';
+        const papelLabel = v.papel === 'rh' ? 'Gestão RH' : 'Comandante';
+        return `${papelLabel} · ${orgNome}`;
+      })
+      .join(' | ');
+
+    alternarPainelFrotaUI(true, resumo);
+    estado.escalasFrotaCache = await listarEscalasFrota();
+    atualizarTabelaFrotaComFiltros(false);
+  } catch (erro) {
+    console.warn('[Frota] Falha ao carregar visão da frota:', erro);
+    if (estado.vinculosGestao.length > 0) {
+      atualizarTabelaFrotaComFiltros(true);
+    }
+  }
+}
+
 async function aplicarSessao(session) {
   estado.usuarioAtual = session?.user || null;
 
@@ -382,6 +444,7 @@ async function aplicarSessao(session) {
 
     await carregarPerfilApp();
     await carregarEscalasApp();
+    await carregarFrotaApp();
 
     if (navigator.onLine) {
       dispararSync();
@@ -389,6 +452,10 @@ async function aplicarSessao(session) {
   } else {
     estado.perfilAtual = null;
     estado.registrosCache = [];
+    estado.registrosCache = [];
+    estado.vinculosGestao = [];
+    estado.escalasFrotaCache = [];
+    alternarPainelFrotaUI(false);
     estado.avisoFolgaDispensadoData = null;
     estado.continuaTrabalhandoConfirmadoHoje = null;
     atualizarBannerOffline({ ativo: false });
@@ -1132,6 +1199,7 @@ function vincularEventos() {
 
     await carregarPerfilApp();
     await carregarEscalasApp({ renderLocalPrimeiro: false });
+    await carregarFrotaApp();
   });
 
   window.addEventListener('offline', () => {
@@ -1208,6 +1276,18 @@ function vincularEventos() {
 
       atualizarTelasDeEscala();
     }
+  });
+
+  document.getElementById('filtro-frota-embarcacao')?.addEventListener('change', () => {
+    atualizarTabelaFrotaComFiltros();
+  });
+
+  document.getElementById('filtro-frota-tipo')?.addEventListener('change', () => {
+    atualizarTabelaFrotaComFiltros();
+  });
+
+  document.getElementById('btn-atualizar-frota')?.addEventListener('click', async () => {
+    await carregarFrotaApp();
   });
 }
 
