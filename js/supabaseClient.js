@@ -198,6 +198,44 @@ export async function prepararImagemAvatar(arquivo) {
   return { blob, ext: extensaoSaida, contentType: formatoSaida };
 }
 
+export function normalizarCaminhoAvatar(valor) {
+  if (!valor || typeof valor !== 'string') return null;
+
+  if (!valor.startsWith('http://') && !valor.startsWith('https://')) {
+    return valor.split('?')[0].replace(/^\/+/, '');
+  }
+
+  const match = valor.match(/\/avatars\/(.+)$/);
+  if (match && match[1]) {
+    return match[1].split('?')[0];
+  }
+
+  return valor;
+}
+
+export async function obterUrlAssinadaAvatar(avatarRef, segundosExpiracao = 3600) {
+  if (!avatarRef) return null;
+
+  if (avatarRef.startsWith('data:') || avatarRef.startsWith('blob:')) {
+    return avatarRef;
+  }
+
+  const caminhoRelativo = normalizarCaminhoAvatar(avatarRef);
+  if (!caminhoRelativo) return null;
+
+  const sb = obterClienteSupabase();
+  const { data, error } = await sb.storage
+    .from('avatars')
+    .createSignedUrl(caminhoRelativo, segundosExpiracao);
+
+  if (error) {
+    console.warn('[Avatar] Falha ao gerar URL assinada:', error);
+    return null;
+  }
+
+  return data?.signedUrl || null;
+}
+
 export async function uploadAvatarUsuario(userId, arquivo) {
   const sb = obterClienteSupabase();
   const imagemPronta = await prepararImagemAvatar(arquivo);
@@ -220,10 +258,19 @@ export async function uploadAvatarUsuario(userId, arquivo) {
 
   if (uploadError) throw uploadError;
 
-  const { data: publicData } = sb.storage.from('avatars').getPublicUrl(caminhoArquivo);
-  return `${publicData.publicUrl}?v=${Date.now()}`;
+  return caminhoArquivo;
 }
 
+export async function listarEscalasFrota() {
+  const sb = obterClienteSupabase();
+  const { data, error } = await sb
+    .from('vw_escalas_frota')
+    .select('*')
+    .order('data_inicio', { ascending: false });
+
+  if (error) throw error;
+  return data || [];
+}
 export async function listarEscalasUsuario() {
   const sb = obterClienteSupabase();
   const { data, error } = await sb

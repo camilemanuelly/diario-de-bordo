@@ -1,3 +1,4 @@
+// @ts-check
 import {
   obterFilaPendente,
   marcarStatusFila,
@@ -15,12 +16,15 @@ import {
 } from './supabaseClient.js';
 
 let sincronizacaoEmAndamento = false;
+/** @type {ReturnType<typeof setTimeout> | null} */
 let timerRetry = null;
 
 /**
  * Identifica se a falha decorre estritamente de falta de conectividade.
  * Se o erro contiver `code` (SQLSTATE do PostgreSQL), a requisição alcançou
  * o servidor e foi rejeitada por regra de negócio — portanto, NÃO é erro de rede.
+ * @param {any} erro
+ * @returns {boolean}
  */
 function ehErroDeRede(erro) {
   if (!navigator.onLine) return true;
@@ -38,6 +42,8 @@ function ehErroDeRede(erro) {
 
 /**
  * Processa a fila de mutações pendentes em sequência cronológica estrita.
+ * Re-consulta o próximo item pendente a cada iteração para respeitar compactações
+ * ou substituições de ID ocorridas durante o ciclo, e emite `sync:concluido` ao final.
  */
 export async function processarFilaSincronizacao() {
   if (sincronizacaoEmAndamento) return;
@@ -50,23 +56,31 @@ export async function processarFilaSincronizacao() {
     timerRetry = null;
   }
 
+  let sincronizados = 0;
+  let errosNegocio = 0;
+  let interrompidoPorRede = false;
+
   try {
-    const itensPendentes = await obterFilaPendente();
-    if (!itensPendentes.length) {
-      return;
-    }
+    while (navigator.onLine) {
+      const itensPendentes = await obterFilaPendente();
+      if (!itensPendentes.length) {
+        break;
+      }
 
-    for (const item of itensPendentes) {
-      if (!navigator.onLine) break;
-
+      const item = itensPendentes[0];
       await marcarStatusFila(item.id, 'processando');
 
       try {
         await despacharMutacao(item);
         await removerDaFila(item.id);
+        sincronizados++;
       } catch (erro) {
         if (ehErroDeRede(erro)) {
-          const { proximaTentativaEm } = await reagendarTentativaFila(item.id, item.tentativas);
+          interrompidoPorRede = true;
+          const resBackoff = await reagendarTentativaFila(item.id, item.tentativas);
+          const proximaTentativaEm = resBackoff && typeof resBackoff === 'object'
+            ? resBackoff.proximaTentativaEm
+            : Date.now() + 2000;
           const tempoEspera = Math.max(0, proximaTentativaEm - Date.now());
 
           timerRetry = setTimeout(() => {
@@ -76,6 +90,7 @@ export async function processarFilaSincronizacao() {
           console.warn(`[SyncEngine] Queda de rede. Nova tentativa em ${Math.round(tempoEspera / 1000)}s`);
           break;
         } else {
+          errosNegocio++;
           await marcarStatusFila(item.id, 'erro_negocio', erro);
 
           if (typeof window !== 'undefined' && window.dispatchEvent) {
@@ -93,6 +108,18 @@ export async function processarFilaSincronizacao() {
     console.error('[SyncEngine] Exceção ao processar fila:', erroFila);
   } finally {
     sincronizacaoEmAndamento = false;
+
+    if (typeof window !== 'undefined' && window.dispatchEvent) {
+      window.dispatchEvent(
+        new CustomEvent('sync:concluido', {
+          detail: {
+            sincronizados,
+            errosNegocio,
+            interrompidoPorRede
+          }
+        })
+      );
+    }
   }
 }
 
@@ -105,6 +132,7 @@ export function dispararSync() {
 
 /**
  * Encaminha cada mutação para o método correspondente do Supabase
+ * @param {Record<string, any>} item
  */
 async function despacharMutacao(item) {
   const { tabela, operacao, payload } = item;

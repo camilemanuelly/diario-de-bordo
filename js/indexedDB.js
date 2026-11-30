@@ -1,10 +1,13 @@
+// @ts-check
 const DB_NOME = 'diario_bordo_db';
 const DB_VERSAO = 1;
 
+/** @type {IDBDatabase | null} */
 let conexaoDb = null;
 
 /**
  * Inicializa ou recupera a conexão com o IndexedDB
+ * @returns {Promise<IDBDatabase>}
  */
 export function abrirBanco() {
   if (conexaoDb) return Promise.resolve(conexaoDb);
@@ -13,7 +16,7 @@ export function abrirBanco() {
     const request = indexedDB.open(DB_NOME, DB_VERSAO);
 
     request.onupgradeneeded = (event) => {
-      const db = event.target.result;
+      const db = /** @type {IDBOpenDBRequest} */ (event.target).result;
 
       // 1. Store de Perfis
       if (!db.objectStoreNames.contains('perfis')) {
@@ -36,18 +39,22 @@ export function abrirBanco() {
     };
 
     request.onsuccess = (event) => {
-      conexaoDb = event.target.result;
+      conexaoDb = /** @type {IDBOpenDBRequest} */ (event.target).result;
       resolve(conexaoDb);
     };
 
     request.onerror = (event) => {
-      reject(new Error(`Erro ao abrir IndexedDB: ${event.target.error}`));
+      reject(new Error(`Erro ao abrir IndexedDB: ${/** @type {IDBOpenDBRequest} */ (event.target).error}`));
     };
   });
 }
 
 /**
  * Executa uma transação genérica no IndexedDB encapsulada em Promise
+ * @param {string} storeName
+ * @param {IDBTransactionMode} modo
+ * @param {(store: IDBObjectStore) => IDBRequest | undefined} operacao
+ * @returns {Promise<any>}
  */
 async function executarTransacao(storeName, modo, operacao) {
   const db = await abrirBanco();
@@ -58,8 +65,8 @@ async function executarTransacao(storeName, modo, operacao) {
     const request = operacao(store);
 
     tx.oncomplete = () => resolve(request?.result);
-    tx.onerror = (e) => reject(e.target.error);
-    tx.onabort = (e) => reject(new Error(`Transação abortada: ${e.target.error}`));
+    tx.onerror = (e) => reject(/** @type {IDBRequest} */ (e.target).error);
+    tx.onabort = (e) => reject(new Error(`Transação abortada: ${/** @type {IDBRequest} */ (e.target).error}`));
   });
 }
 
@@ -67,6 +74,10 @@ async function executarTransacao(storeName, modo, operacao) {
 // OPERAÇÕES: PERFIS
 // ==========================================
 
+/**
+ * @param {string} userId
+ * @param {Record<string, any>} dadosPerfil
+ */
 export async function salvarPerfilLocal(userId, dadosPerfil) {
   if (!userId) return false;
   const registro = {
@@ -78,6 +89,9 @@ export async function salvarPerfilLocal(userId, dadosPerfil) {
   return true;
 }
 
+/**
+ * @param {string} userId
+ */
 export async function obterPerfilLocal(userId) {
   if (!userId) return null;
   return executarTransacao('perfis', 'readonly', (store) => store.get(userId));
@@ -87,6 +101,11 @@ export async function obterPerfilLocal(userId) {
 // OPERAÇÕES: ESCALAS
 // ==========================================
 
+/**
+ * @param {string} userId
+ * @param {Record<string, any>[]} listaEscalas
+ * @param {boolean} [sincronizado]
+ */
 export async function salvarEscalasLocais(userId, listaEscalas, sincronizado = true) {
   if (!userId || !Array.isArray(listaEscalas)) return false;
   const db = await abrirBanco();
@@ -95,20 +114,24 @@ export async function salvarEscalasLocais(userId, listaEscalas, sincronizado = t
     const tx = db.transaction('escalas', 'readwrite');
     const store = tx.objectStore('escalas');
 
-  for (const escala of listaEscalas) {
-    store.put({
-      ...escala,
-      userId,
-      sincronizado: escala.sincronizado ?? sincronizado,
-      atualizadoEmLocal: new Date().toISOString()
-  });
-}
+    for (const escala of listaEscalas) {
+      store.put({
+        ...escala,
+        userId,
+        sincronizado: escala.sincronizado ?? sincronizado,
+        atualizadoEmLocal: new Date().toISOString()
+      });
+    }
 
     tx.oncomplete = () => resolve(true);
-    tx.onerror = (e) => reject(e.target.error);
+    tx.onerror = (e) => reject(/** @type {IDBRequest} */ (e.target).error);
   });
 }
 
+/**
+ * @param {string} userId
+ * @returns {Promise<Record<string, any>[]>}
+ */
 export async function obterEscalasLocais(userId) {
   if (!userId) return [];
   const db = await abrirBanco();
@@ -120,40 +143,188 @@ export async function obterEscalasLocais(userId) {
     const request = index.getAll(userId);
 
     request.onsuccess = () => resolve(request.result || []);
-    request.onerror = (e) => reject(e.target.error);
+    request.onerror = (e) => reject(/** @type {IDBRequest} */ (e.target).error);
   });
 }
 
+/**
+ * @param {string | number} id
+ */
 export async function removerEscalaLocal(id) {
   await executarTransacao('escalas', 'readwrite', (store) => store.delete(id));
   return true;
 }
 
 // ==========================================
-// OPERAÇÕES: SYNC QUEUE (FILA DE MUTAÇÃO)
+// OPERAÇÕES: SYNC QUEUE (FILA COM COMPACTAÇÃO)
 // ==========================================
 
 /**
- * Enfileira uma mutação para envio posterior ao Supabase
+ * Extrai a chave lógica da entidade na fila para permitir compactação (squashing).
+ * @param {'escalas' | 'perfis'} tabela
+ * @param {Record<string, any>} payload
+ * @returns {string}
+ */
+function extrairChaveAlvoFila(tabela, payload) {
+  if (!payload) return '';
+  if (tabela === 'perfis') {
+    return String(payload.userId ?? payload.id ?? '');
+  }
+  return String(payload.editId ?? payload.id ?? '');
+}
+
+/**
+ * Enfileira uma mutação com compactação atômica (Mutation Coalescing / Squashing):
+ * - UPDATE em INSERT pendente -> merge in-place no INSERT
+ * - DELETE em INSERT pendente -> cancela ambos (0 requisições enviadas)
+ * - UPDATE em UPDATE pendente/erro -> merge in-place e reseta status para pendente
+ * - DELETE em UPDATE pendente/erro -> substitui por DELETE com ID real
+ *
  * @param {'escalas' | 'perfis'} tabela
  * @param {'INSERT' | 'UPDATE' | 'DELETE'} operacao
- * @param {Object} payload Dados da entidade
+ * @param {Record<string, any>} payload
+ * @returns {Promise<number | string | null>}
  */
 export async function enfileirarMutacao(tabela, operacao, payload) {
-  const itemFila = {
-    tabela,
-    operacao,
-    payload,
-    timestamp: Date.now(),
-    tentativas: 0,
-    status: 'pendente'
-  };
+  const db = await abrirBanco();
+  const chaveAlvo = extrairChaveAlvoFila(tabela, payload);
 
-  return executarTransacao('sync_queue', 'readwrite', (store) => store.add(itemFila));
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('sync_queue', 'readwrite');
+    const store = tx.objectStore('sync_queue');
+    const reqTodos = store.getAll();
+    /** @type {number | string | null} */
+    let resultadoId = null;
+
+    reqTodos.onsuccess = () => {
+      const itens = reqTodos.result || [];
+
+      // Procura item compactável (não pode estar 'processando' em voo)
+      const existente = chaveAlvo
+        ? itens.find(
+            (item) =>
+              item.tabela === tabela &&
+              (item.status === 'pendente' || item.status === 'erro_negocio') &&
+              extrairChaveAlvoFila(item.tabela, item.payload) === chaveAlvo
+          )
+        : null;
+
+      if (existente) {
+        if (existente.operacao === 'INSERT' && operacao === 'UPDATE') {
+          existente.payload = {
+            ...existente.payload,
+            ...payload,
+            id: existente.payload.id
+          };
+          delete existente.payload.editId;
+          existente.status = 'pendente';
+          existente.tentativas = 0;
+          delete existente.proximaTentativaEm;
+          delete existente.ultimoErro;
+          existente.timestamp = Date.now();
+          store.put(existente);
+          resultadoId = existente.id;
+          return;
+        }
+
+        if (existente.operacao === 'INSERT' && operacao === 'DELETE') {
+          store.delete(existente.id);
+          resultadoId = null;
+          return;
+        }
+
+        if (existente.operacao === 'UPDATE' && operacao === 'UPDATE') {
+          existente.payload = {
+            ...existente.payload,
+            ...payload
+          };
+          existente.status = 'pendente';
+          existente.tentativas = 0;
+          delete existente.proximaTentativaEm;
+          delete existente.ultimoErro;
+          existente.timestamp = Date.now();
+          store.put(existente);
+          resultadoId = existente.id;
+          return;
+        }
+
+        if (existente.operacao === 'UPDATE' && operacao === 'DELETE') {
+          existente.operacao = 'DELETE';
+          existente.payload = {
+            id: payload.id ?? existente.payload.editId ?? existente.payload.id,
+            userId: payload.userId ?? existente.payload.userId
+          };
+          existente.status = 'pendente';
+          existente.tentativas = 0;
+          delete existente.proximaTentativaEm;
+          delete existente.ultimoErro;
+          existente.timestamp = Date.now();
+          store.put(existente);
+          resultadoId = existente.id;
+          return;
+        }
+      }
+
+      const itemFila = {
+        tabela,
+        operacao,
+        payload,
+        timestamp: Date.now(),
+        tentativas: 0,
+        status: 'pendente'
+      };
+
+      const addReq = store.add(itemFila);
+      addReq.onsuccess = () => {
+        resultadoId = /** @type {number} */ (addReq.result);
+      };
+    };
+
+    tx.oncomplete = () => resolve(resultadoId);
+    tx.onerror = (e) => reject(/** @type {IDBRequest} */ (e.target).error);
+    tx.onabort = (e) => reject(new Error(`Transação abortada: ${/** @type {IDBRequest} */ (e.target).error}`));
+  });
+}
+
+/**
+ * Remove da fila entradas retidas (inclusive com erro_negocio) associadas a um registro descartado.
+ * @param {'escalas' | 'perfis'} tabela
+ * @param {string | number} idAlvo
+ * @returns {Promise<number>} Quantidade de itens removidos
+ */
+export async function removerMutacoesPorAlvo(tabela, idAlvo) {
+  const chave = String(idAlvo ?? '');
+  if (!chave) return 0;
+
+  const db = await abrirBanco();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('sync_queue', 'readwrite');
+    const store = tx.objectStore('sync_queue');
+    const reqTodos = store.getAll();
+    let removidos = 0;
+
+    reqTodos.onsuccess = () => {
+      const itens = reqTodos.result || [];
+      for (const item of itens) {
+        if (
+          item.tabela === tabela &&
+          item.status !== 'processando' &&
+          extrairChaveAlvoFila(item.tabela, item.payload) === chave
+        ) {
+          store.delete(item.id);
+          removidos++;
+        }
+      }
+    };
+
+    tx.oncomplete = () => resolve(removidos);
+    tx.onerror = (e) => reject(/** @type {IDBRequest} */ (e.target).error);
+  });
 }
 
 /**
  * Retorna os itens pendentes ordenados pelo timestamp
+ * @returns {Promise<Record<string, any>[]>}
  */
 export async function obterFilaPendente() {
   const db = await abrirBanco();
@@ -172,15 +343,22 @@ export async function obterFilaPendente() {
         )
       );
     };
-    request.onerror = (e) => reject(e.target.error);
+    request.onerror = (e) => reject(/** @type {IDBRequest} */ (e.target).error);
   });
 }
 
+/**
+ * @param {number} id
+ */
 export async function removerDaFila(id) {
   await executarTransacao('sync_queue', 'readwrite', (store) => store.delete(id));
   return true;
 }
 
+/**
+ * @param {number} id
+ * @param {number} tentativasAtuais
+ */
 export async function incrementarTentativaFila(id, tentativasAtuais) {
   const db = await abrirBanco();
   return new Promise((resolve, reject) => {
@@ -196,7 +374,7 @@ export async function incrementarTentativaFila(id, tentativasAtuais) {
       }
       resolve(true);
     };
-    tx.onerror = (e) => reject(e.target.error);
+    tx.onerror = (e) => reject(/** @type {IDBRequest} */ (e.target).error);
   });
 }
 
@@ -204,6 +382,11 @@ export async function incrementarTentativaFila(id, tentativasAtuais) {
 // OPERAÇÕES: SYNC ENGINE
 // ==========================================
 
+/**
+ * @param {number} id
+ * @param {'pendente' | 'processando' | 'erro_negocio'} status
+ * @param {any} [erroInfo]
+ */
 export async function marcarStatusFila(id, status, erroInfo = null) {
   const db = await abrirBanco();
   return new Promise((resolve, reject) => {
@@ -221,10 +404,14 @@ export async function marcarStatusFila(id, status, erroInfo = null) {
       store.put(item);
       resolve(true);
     };
-    tx.onerror = (e) => reject(e.target.error);
+    tx.onerror = (e) => reject(/** @type {IDBRequest} */ (e.target).error);
   });
 }
 
+/**
+ * @param {number} id
+ * @param {number | null} [tentativasAtuais]
+ */
 export async function reagendarTentativaFila(id, tentativasAtuais = null) {
   const db = await abrirBanco();
   return new Promise((resolve, reject) => {
@@ -243,10 +430,14 @@ export async function reagendarTentativaFila(id, tentativasAtuais = null) {
       store.put(item);
       resolve({ tentativas, proximaTentativaEm: item.proximaTentativaEm });
     };
-    tx.onerror = (e) => reject(e.target.error);
+    tx.onerror = (e) => reject(/** @type {IDBRequest} */ (e.target).error);
   });
 }
 
+/**
+ * @param {string | number} tempId
+ * @param {Record<string, any>} escalaServidor
+ */
 export async function confirmarEscalaSincronizada(tempId, escalaServidor) {
   if (!tempId || !escalaServidor?.id) return false;
   const idReal = escalaServidor.id;
@@ -265,6 +456,7 @@ export async function confirmarEscalaSincronizada(tempId, escalaServidor) {
       ...escalaServidor,
       userId: escalaServidor.user_id || escalaServidor.userId,
       sincronizado: true,
+      erroNegocio: false,
       atualizadoEmLocal: new Date().toISOString()
     });
 
@@ -285,8 +477,8 @@ export async function confirmarEscalaSincronizada(tempId, escalaServidor) {
     }
 
     tx.oncomplete = () => resolve(true);
-    tx.onerror = (e) => reject(e.target.error);
-    tx.onabort = (e) => reject(new Error(`Transação abortada: ${e.target.error}`));
+    tx.onerror = (e) => reject(/** @type {IDBRequest} */ (e.target).error);
+    tx.onabort = (e) => reject(new Error(`Transação abortada: ${/** @type {IDBRequest} */ (e.target).error}`));
   });
 }
 
@@ -294,6 +486,7 @@ export async function confirmarEscalaSincronizada(tempId, escalaServidor) {
  * Crash recovery: itens que ficaram em 'processando' (aba fechada
  * no meio do envio) voltam para 'pendente' no próximo boot.
  * Idempotente: chamar múltiplas vezes é seguro.
+ * @returns {Promise<number>}
  */
 export async function resetarStatusProcessando() {
   const db = await abrirBanco();
@@ -311,7 +504,7 @@ export async function resetarStatusProcessando() {
       }
       resolve(itens.length);
     };
-    tx.onerror = (e) => reject(e.target.error);
+    tx.onerror = (e) => reject(/** @type {IDBRequest} */ (e.target).error);
   });
 }
 
@@ -322,6 +515,7 @@ export async function resetarStatusProcessando() {
 /**
  * Conta todos os itens na sync_queue que ainda não foram enviados
  * (incluindo itens em backoff ou com erro de negócio).
+ * @returns {Promise<number>}
  */
 export async function contarPendenciasSync() {
   const db = await abrirBanco();
@@ -331,12 +525,13 @@ export async function contarPendenciasSync() {
     const request = store.count();
 
     request.onsuccess = () => resolve(request.result || 0);
-    request.onerror = (e) => reject(e.target.error);
+    request.onerror = (e) => reject(/** @type {IDBRequest} */ (e.target).error);
   });
 }
 
 /**
  * Remove todos os dados locais das stores do IndexedDB (usado no logout).
+ * @returns {Promise<boolean>}
  */
 export async function limparBancoLocal() {
   const db = await abrirBanco();
