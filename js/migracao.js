@@ -1,18 +1,52 @@
-// js/migracao.js
-import { lerCachePerfil, lerCacheEscalas, limparCacheUsuario } from './storageCache.js';
-import { 
-  salvarPerfilLocal, 
-  salvarEscalasLocais, 
-  obterPerfilLocal, 
-  obterEscalasLocais 
+// @ts-check
+import { APP_CONFIG } from './config.js';
+import {
+  salvarPerfilLocal,
+  salvarEscalasLocais,
+  obterPerfilLocal,
+  obterEscalasLocais
 } from './indexedDB.js';
+import { removerFlagStorage } from './storageCache.js';
 
 const CHAVE_FLAG_MIGRADO = 'diario_bordo_migracao_idb_concluida_';
+
+function lerEnvelopeLegado(chave) {
+  try {
+    const bruto = window.localStorage.getItem(chave);
+    if (!bruto) return null;
+    const parsed = JSON.parse(bruto);
+    if (!parsed || typeof parsed !== 'object' || !('dados' in parsed)) return null;
+    return {
+      dados: parsed.dados,
+      salvoEm: parsed.salvoEm || null
+    };
+  } catch {
+    return null;
+  }
+}
+
+function lerCachePerfil(userId) {
+  if (!userId) return null;
+  return lerEnvelopeLegado(`${APP_CONFIG.storageKeys.cachePerfilPrefix}${userId}`);
+}
+
+function lerCacheEscalas(userId) {
+  if (!userId) return null;
+  const envelope = lerEnvelopeLegado(`${APP_CONFIG.storageKeys.cacheEscalasPrefix}${userId}`);
+  if (!envelope || !Array.isArray(envelope.dados)) return null;
+  return envelope;
+}
+
+function limparCacheUsuario(userId) {
+  if (!userId) return;
+  removerFlagStorage(`${APP_CONFIG.storageKeys.cachePerfilPrefix}${userId}`);
+  removerFlagStorage(`${APP_CONFIG.storageKeys.cacheEscalasPrefix}${userId}`);
+}
 
 /**
  * Migra os dados legados do localStorage para o IndexedDB de forma segura,
  * atômica e idempotente, prevenindo perda de dados antes da limpeza de cache.
- * 
+ *
  * @param {string} userId Identificador único do usuário autenticado
  */
 export async function migrarLocalStorageParaIndexedDB(userId) {
@@ -49,7 +83,7 @@ export async function migrarLocalStorageParaIndexedDB(userId) {
 
     // 4. Validação de integridade estrita item a item antes de qualquer deleção
     const perfilGravado = temPerfil ? await obterPerfilLocal(userId) : true;
-    
+
     let escalasValidas = true;
     if (temEscalas) {
       const escalasGravadas = await obterEscalasLocais(userId);

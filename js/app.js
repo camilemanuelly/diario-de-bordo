@@ -15,7 +15,6 @@ import {
 
 import {
   lerAvisoFolgaVistoHoje,
-  lerCacheEscalas,
   lerContinuaTrabalhandoHoje,
   lerFlagStorage,
   limparTodosCachesLocais,
@@ -1222,8 +1221,7 @@ function vincularEventos() {
 
   window.addEventListener('offline', () => {
     if (!estado.usuarioAtual) return;
-    const cached = lerCacheEscalas(estado.usuarioAtual.id);
-    atualizarBannerOffline({ ativo: true, salvoEm: cached?.salvoEm });
+    atualizarBannerOffline({ ativo: true });
   });
 
   window.addEventListener('migracao:falha', (evento) => {

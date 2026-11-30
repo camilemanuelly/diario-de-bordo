@@ -1,13 +1,16 @@
+// @ts-check
 import { APP_CONFIG } from './config.js';
 
-function chavePerfil(userId) {
-  return `${APP_CONFIG.storageKeys.cachePerfilPrefix}${userId}`;
-}
+/**
+ * Módulo exclusivo para preferências efêmeras de UI (flags diárias de sessão)
+ * e limpeza completa de chaves do aplicativo no localStorage durante o logout.
+ * A persistência estruturada de domínio (escalas, perfis, sync_queue) reside 100% no IndexedDB.
+ */
 
-function chaveEscalas(userId) {
-  return `${APP_CONFIG.storageKeys.cacheEscalasPrefix}${userId}`;
-}
-
+/**
+ * @param {string} chave
+ * @returns {string | null}
+ */
 export function lerFlagStorage(chave) {
   try {
     return window.localStorage.getItem(chave);
@@ -16,6 +19,11 @@ export function lerFlagStorage(chave) {
   }
 }
 
+/**
+ * @param {string} chave
+ * @param {string | null | undefined} valor
+ * @returns {boolean}
+ */
 export function salvarFlagStorage(chave, valor) {
   try {
     if (valor === null || valor === undefined) {
@@ -29,6 +37,10 @@ export function salvarFlagStorage(chave, valor) {
   }
 }
 
+/**
+ * @param {string} chave
+ * @returns {boolean}
+ */
 export function removerFlagStorage(chave) {
   try {
     window.localStorage.removeItem(chave);
@@ -38,85 +50,50 @@ export function removerFlagStorage(chave) {
   }
 }
 
-function escreverEnvelope(chave, dados) {
-  try {
-    const payload = {
-      dados,
-      salvoEm: new Date().toISOString()
-    };
-    window.localStorage.setItem(chave, JSON.stringify(payload));
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function lerEnvelope(chave) {
-  try {
-    const bruto = window.localStorage.getItem(chave);
-    if (!bruto) return null;
-    const parsed = JSON.parse(bruto);
-    if (!parsed || typeof parsed !== 'object' || !('dados' in parsed)) return null;
-    return {
-      dados: parsed.dados,
-      salvoEm: parsed.salvoEm || null
-    };
-  } catch {
-    return null;
-  }
-}
-
-export function salvarCachePerfil(userId, perfil) {
-  if (!userId) return false;
-  return escreverEnvelope(chavePerfil(userId), perfil);
-}
-
-export function lerCachePerfil(userId) {
-  if (!userId) return null;
-  return lerEnvelope(chavePerfil(userId));
-}
-
-export function salvarCacheEscalas(userId, escalas) {
-  if (!userId || !Array.isArray(escalas)) return false;
-  return escreverEnvelope(chaveEscalas(userId), escalas);
-}
-
-export function lerCacheEscalas(userId) {
-  if (!userId) return null;
-  const envelope = lerEnvelope(chaveEscalas(userId));
-  if (!envelope || !Array.isArray(envelope.dados)) return null;
-  return envelope;
-}
-
-export function limparCacheUsuario(userId) {
-  if (!userId) return;
-  removerFlagStorage(chavePerfil(userId));
-  removerFlagStorage(chaveEscalas(userId));
-}
-
+/**
+ * @param {string | null | undefined} userId
+ * @returns {string | null}
+ */
 export function lerAvisoFolgaVistoHoje(userId) {
   if (!userId) return null;
   return lerFlagStorage(`${APP_CONFIG.storageKeys.avisoFolgaDispensado}_${userId}`);
 }
 
+/**
+ * @param {string | null | undefined} userId
+ * @param {string} hojeIso
+ * @returns {boolean}
+ */
 export function marcarAvisoFolgaVistoHoje(userId, hojeIso) {
   if (!userId) return false;
   return salvarFlagStorage(`${APP_CONFIG.storageKeys.avisoFolgaDispensado}_${userId}`, hojeIso);
 }
 
+/**
+ * @param {string | null | undefined} userId
+ * @returns {string | null}
+ */
 export function lerContinuaTrabalhandoHoje(userId) {
   if (!userId) return null;
   return lerFlagStorage(`${APP_CONFIG.storageKeys.continuaTrabalhandoHoje}_${userId}`);
 }
 
+/**
+ * @param {string | null | undefined} userId
+ * @param {string | null} hojeIso
+ * @returns {boolean}
+ */
 export function salvarContinuaTrabalhandoHoje(userId, hojeIso) {
   if (!userId) return false;
   return salvarFlagStorage(`${APP_CONFIG.storageKeys.continuaTrabalhandoHoje}_${userId}`, hojeIso);
 }
 
+/**
+ * Remove todas as flags de UI e eventuais resíduos legados do localStorage no logout seguro.
+ * @param {string | null} [userId]
+ */
 export function limparTodosCachesLocais(userId = null) {
   if (userId) {
-    limparCacheUsuario(userId);
     removerFlagStorage(`${APP_CONFIG.storageKeys.avisoFolgaDispensado}_${userId}`);
     removerFlagStorage(`${APP_CONFIG.storageKeys.continuaTrabalhandoHoje}_${userId}`);
   }
