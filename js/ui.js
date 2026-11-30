@@ -1,3 +1,4 @@
+// @ts-check
 import {
   formatarContagemDias,
   formatarDataBR,
@@ -57,7 +58,7 @@ export function mostrarToast({ titulo = 'Aviso', mensagem = '', tipo = 'erro', r
     toastEl.remove();
   });
 
-  const retryBtn = toastEl.querySelector('.toast-retry');
+  const retryBtn = /** @type {HTMLButtonElement | null} */ (toastEl.querySelector('.toast-retry'));
   if (retryBtn && typeof retryFn === 'function') {
     retryBtn.addEventListener('click', async () => {
       retryBtn.disabled = true;
@@ -176,16 +177,17 @@ export function renderizarPerfilUI({ perfil, usuario }) {
       : (nome.split(' ').filter(Boolean).slice(0, 2).map((p) => p[0].toUpperCase()).join('') || 'DB');
   }
 
-  document.getElementById('input-nome').value = perfil?.nome_exibicao || '';
-  document.getElementById('select-posto').value = normalizarCodigoPosto(perfil?.posto);
-  document.getElementById('input-embarcacao').value = perfil?.embarcacao || '';
-  document.getElementById('input-empresa').value = perfil?.empresa || '';
-  document.getElementById('input-admissao').value = perfil?.data_admissao || '';
-  document.getElementById('input-dias-trabalho').value = diasTrab;
-  document.getElementById('input-dias-folga').value = diasFolg;
+  /** @type {HTMLInputElement} */ (document.getElementById('input-nome')).value = perfil?.nome_exibicao || '';
+  /** @type {HTMLSelectElement} */ (document.getElementById('select-posto')).value = normalizarCodigoPosto(perfil?.posto);
+  /** @type {HTMLInputElement} */ (document.getElementById('input-embarcacao')).value = perfil?.embarcacao || '';
+  /** @type {HTMLInputElement} */ (document.getElementById('input-empresa')).value = perfil?.empresa || '';
+  /** @type {HTMLInputElement} */ (document.getElementById('input-admissao')).value = perfil?.data_admissao || '';
+  /** @type {HTMLInputElement} */ (document.getElementById('input-dias-trabalho')).value = String(diasTrab);
+  /** @type {HTMLInputElement} */ (document.getElementById('input-dias-folga')).value = String(diasFolg);
 
-  const obsInput = document.getElementById('observacao');
-  if (obsInput && !document.getElementById('edit-id').value) {
+  const obsInput = /** @type {HTMLInputElement | null} */ (document.getElementById('observacao'));
+  const editIdInput = /** @type {HTMLInputElement | null} */ (document.getElementById('edit-id'));
+  if (obsInput && !editIdInput?.value) {
     obsInput.placeholder = embarcacao ? `${embarcacao} · Barcarena, etc.` : 'Barcarena, comboio, etc.';
   }
 }
@@ -242,10 +244,13 @@ export function renderizarTabelaEscalasUI(registros) {
 
     let badgeStatus = '';
     if (item.erroNegocio) {
-      badgeStatus = `<span class="tag" style="background: rgba(248, 113, 113, 0.2); border: 1px solid rgba(248, 113, 113, 0.45); color: #fca5a5; font-size: 0.72rem; padding: 2px 6px;" title="Conflito de datas com o servidor">Conflito</span>`;
+      const tituloErro = escaparHTML(item.motivoErroNegocio || 'Conflito de datas com o servidor');
+      badgeStatus = `<span class="tag" style="background: rgba(248, 113, 113, 0.2); border: 1px solid rgba(248, 113, 113, 0.45); color: #fca5a5; font-size: 0.72rem; padding: 2px 6px;" title="${tituloErro}">Conflito</span>`;
     } else if (item.sincronizado === false) {
       badgeStatus = `<span class="tag" style="background: rgba(251, 191, 36, 0.16); border: 1px solid rgba(251, 191, 36, 0.4); color: #fde68a; font-size: 0.72rem; padding: 2px 6px;" title="Aguardando conexão para sincronizar">Pendente</span>`;
     }
+
+    const textoBotaoEditar = item.erroNegocio ? 'Resolver conflito' : 'Editar';
 
     tr.innerHTML = `
       <td data-label="Tipo">
@@ -260,7 +265,7 @@ export function renderizarTabelaEscalasUI(registros) {
       <td data-label="Observação">${escaparHTML(item.observacao || '—')}</td>
       <td data-label="Ações">
         <div class="row-actions">
-         <button type="button" class="btn-link" data-action="editar" data-id="${escaparHTML(item.id)}">Editar</button>
+          <button type="button" class="btn-link" data-action="editar" data-id="${escaparHTML(item.id)}">${textoBotaoEditar}</button>
           <button type="button" class="btn-link danger" data-action="excluir" data-id="${escaparHTML(item.id)}">Excluir</button>
         </div>
       </td>
@@ -381,7 +386,7 @@ export function renderizarCalendarioUI({
     PrevFolga: 'is-prev-folga'
   };
 
-for (let dia = 1; dia <= totalDiasMes; dia++) {
+  for (let dia = 1; dia <= totalDiasMes; dia++) {
     const mStr = String(mes + 1).padStart(2, '0');
     const dStr = String(dia).padStart(2, '0');
     const iso = `${ano}-${mStr}-${dStr}`;
@@ -447,10 +452,10 @@ for (let dia = 1; dia <= totalDiasMes; dia++) {
 }
 
 export function selecionarTipoRegistroUI(tipo) {
-  const inputTipo = document.getElementById('tipo');
+  const inputTipo = /** @type {HTMLInputElement | null} */ (document.getElementById('tipo'));
   if (inputTipo) inputTipo.value = tipo;
   document.querySelectorAll('#tipo-chips .tipo-chip').forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.tipo === tipo);
+    btn.classList.toggle('active', /** @type {HTMLElement} */ (btn).dataset.tipo === tipo);
   });
 
   const avisoLgpd = document.getElementById('aviso-privacidade-atestado');
@@ -459,23 +464,65 @@ export function selecionarTipoRegistroUI(tipo) {
   }
 }
 
-export function abrirModalNovoRegistroUI({ dataInicialISO = obterHojeISO(), tipoInicial = 'Porto', embarcacaoPadrao = '' } = {}) {
+/**
+ * Exibe ou oculta o checkbox de consentimento quando há lacuna entre o último trabalho e a Folga.
+ * @param {{ visivel: boolean, descricao?: string }} params
+ */
+export function atualizarAvisoExtensaoTrabalhoUI({ visivel, descricao = '' }) {
+  const bloco = document.getElementById('bloco-extensao-trabalho');
+  const texto = document.getElementById('texto-extensao-trabalho');
+  const check = /** @type {HTMLInputElement | null} */ (document.getElementById('check-estender-trabalho'));
+  if (!bloco || !texto || !check) return;
+
+  if (!visivel) {
+    bloco.style.display = 'none';
+    check.checked = false;
+    texto.textContent = '';
+    return;
+  }
+
+  texto.textContent = descricao;
+  bloco.style.display = 'block';
+}
+
+export function abrirModalNovoRegistroUI({
+  dataInicialISO = obterHojeISO(),
+  tipoInicial = 'Porto',
+  embarcacaoPadrao = '',
+  onAtualizarModal = null
+} = {}) {
   resetarModalRegistroUI(embarcacaoPadrao);
   selecionarTipoRegistroUI(tipoInicial);
-  document.getElementById('data_inicio').value = dataInicialISO;
-  document.getElementById('data_fim').value = dataInicialISO;
+  /** @type {HTMLInputElement} */ (document.getElementById('data_inicio')).value = dataInicialISO;
+  /** @type {HTMLInputElement} */ (document.getElementById('data_fim')).value = dataInicialISO;
+  if (typeof onAtualizarModal === 'function') onAtualizarModal();
   document.getElementById('modal-registro').classList.add('is-open');
 }
 
-export function abrirModalEdicaoRegistroUI(item) {
+export function abrirModalEdicaoRegistroUI(item, { onAtualizarModal = null } = {}) {
   if (!item) return;
-  document.getElementById('edit-id').value = item.id;
+  resetarModalRegistroUI('');
+  /** @type {HTMLInputElement} */ (document.getElementById('edit-id')).value = String(item.id);
   selecionarTipoRegistroUI(item.tipo);
-  document.getElementById('data_inicio').value = item.data_inicio;
-  document.getElementById('data_fim').value = item.data_fim;
-  document.getElementById('observacao').value = item.observacao || '';
-  document.getElementById('form-titulo').innerText = 'Editar registro';
-  document.getElementById('btn-salvar').innerText = 'Atualizar';
+  /** @type {HTMLInputElement} */ (document.getElementById('data_inicio')).value = item.data_inicio;
+  /** @type {HTMLInputElement} */ (document.getElementById('data_fim')).value = item.data_fim;
+  /** @type {HTMLInputElement} */ (document.getElementById('observacao')).value = item.observacao || '';
+
+  const avisoConflito = document.getElementById('aviso-conflito-modal');
+  const avisoConflitoTexto = document.getElementById('aviso-conflito-modal-texto');
+  if (item.erroNegocio && avisoConflito && avisoConflitoTexto) {
+    avisoConflitoTexto.textContent =
+      item.motivoErroNegocio ||
+      'Este período colide com outro registro já salvo no servidor. Ajuste as datas abaixo e salve para reenviar.';
+    avisoConflito.style.display = 'block';
+    document.getElementById('form-titulo').innerText = 'Resolver conflito de escala';
+    document.getElementById('btn-salvar').innerText = 'Salvar e reenviar';
+  } else {
+    document.getElementById('form-titulo').innerText = 'Editar registro';
+    document.getElementById('btn-salvar').innerText = 'Atualizar';
+  }
+
+  if (typeof onAtualizarModal === 'function') onAtualizarModal();
   document.getElementById('modal-registro').classList.add('is-open');
 }
 
@@ -485,20 +532,26 @@ export function fecharModalRegistroUI(embarcacaoPadrao = '') {
 }
 
 export function resetarModalRegistroUI(embarcacaoPadrao = '') {
-  const form = document.getElementById('escala-form');
+  const form = /** @type {HTMLFormElement | null} */ (document.getElementById('escala-form'));
   if (form) form.reset();
-  document.getElementById('edit-id').value = '';
+  /** @type {HTMLInputElement} */ (document.getElementById('edit-id')).value = '';
   selecionarTipoRegistroUI('Porto');
-  
-  // Defesa em profundidade: garante que o aviso LGPD nunca fique visível ao resetar
+
   const avisoLgpd = document.getElementById('aviso-privacidade-atestado');
   if (avisoLgpd) {
     avisoLgpd.style.display = 'none';
   }
 
+  const avisoConflito = document.getElementById('aviso-conflito-modal');
+  if (avisoConflito) {
+    avisoConflito.style.display = 'none';
+  }
+
+  atualizarAvisoExtensaoTrabalhoUI({ visivel: false });
+
   document.getElementById('form-titulo').innerText = 'Novo registro';
   document.getElementById('btn-salvar').innerText = 'Salvar registro';
-  const obsInput = document.getElementById('observacao');
+  const obsInput = /** @type {HTMLInputElement | null} */ (document.getElementById('observacao'));
   if (obsInput) {
     obsInput.placeholder = embarcacaoPadrao ? `${embarcacaoPadrao} · Barcarena, etc.` : 'Barcarena, comboio, etc.';
   }

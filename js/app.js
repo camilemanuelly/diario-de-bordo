@@ -1,13 +1,16 @@
+// @ts-check
 import { APP_CONFIG } from './config.js';
 
 import {
   calcularDias,
   calcularMetricasFolga,
+  formatarDataBR,
   gerarMapaCalendarioEPrevisao,
   normalizarRegraEscala,
   obterHojeISO,
   parseISODateLocal,
-  subtrairUmDiaISO
+  subtrairUmDiaISO,
+  validarSobreposicaoLocal
 } from './escalaEngine.js';
 
 import {
@@ -41,6 +44,7 @@ import {
   abrirModalNovoRegistroUI,
   alternarFormularioSecao,
   alternarVisaoAutenticada,
+  atualizarAvisoExtensaoTrabalhoUI,
   atualizarBannerOffline,
   atualizarModoAuthUI,
   definirMensagemAuth,
@@ -63,6 +67,7 @@ import {
   salvarEscalasLocais,
   obterFilaPendente,
   removerEscalaLocal,
+  removerMutacoesPorAlvo,
   resetarStatusProcessando,
   enfileirarMutacao,
   contarPendenciasSync,
@@ -77,6 +82,7 @@ const estado = {
   modoAuth: 'login',
   usuarioAtual: null,
   perfilAtual: null,
+  /** @type {import('./escalaEngine.js').RegistroEscala[]} */
   registrosCache: [],
   mesReferencia: (() => {
     const d = new Date();
@@ -88,8 +94,8 @@ const estado = {
 };
 
 function obterRegraAtiva() {
-  const inputTrab = document.getElementById('input-dias-trabalho');
-  const inputFolg = document.getElementById('input-dias-folga');
+  const inputTrab = /** @type {HTMLInputElement | null} */ (document.getElementById('input-dias-trabalho'));
+  const inputFolg = /** @type {HTMLInputElement | null} */ (document.getElementById('input-dias-folga'));
 
   const base = {
     dias_trabalho: inputTrab?.value ?? estado.perfilAtual?.dias_trabalho,
@@ -97,6 +103,69 @@ function obterRegraAtiva() {
   };
 
   return normalizarRegraEscala(base);
+}
+
+/**
+ * Localiza o último registro operacional anterior ao início de uma Folga com lacuna de dias.
+ * @param {string} dataInicioFolga
+ */
+function buscarTrabalhoComLacunaAntesDe(dataInicioFolga) {
+  if (!dataInicioFolga) return null;
+  const diaAntesFolga = subtrairUmDiaISO(dataInicioFolga);
+
+  const candidato = [...estado.registrosCache]
+    .filter((r) =>
+      (r.tipo === 'Embarque' || r.tipo === 'Porto') &&
+      r.data_inicio <= dataInicioFolga &&
+      r.data_fim < diaAntesFolga
+    )
+    .sort((a, b) => {
+      if (a.data_fim !== b.data_fim) return b.data_fim.localeCompare(a.data_fim);
+      return String(b.id || '').localeCompare(String(a.id || ''));
+    })[0];
+
+  if (!candidato?.id) return null;
+
+  // Garante que não há nenhum outro registro operacional no intervalo entre candidato.data_fim e diaAntesFolga
+  const haBloqueioNoMeio = estado.registrosCache.some((r) =>
+    String(r.id) !== String(candidato.id) &&
+    r.tipo !== 'Atestado' &&
+    r.data_inicio <= diaAntesFolga &&
+    r.data_fim > candidato.data_fim
+  );
+
+  if (haBloqueioNoMeio) return null;
+
+  return {
+    registro: candidato,
+    diaAntesFolga,
+    diasLacuna: calcularDias(candidato.data_fim, diaAntesFolga) - 1
+  };
+}
+
+/**
+ * Atualiza o alerta de consentimento no modal sempre que o tipo ou data_inicio mudar.
+ */
+function sincronizarConsentimentoExtensaoModal() {
+  const tipo = /** @type {HTMLInputElement | null} */ (document.getElementById('tipo'))?.value;
+  const dataInicio = /** @type {HTMLInputElement | null} */ (document.getElementById('data_inicio'))?.value;
+
+  if (tipo !== 'Folga' || !dataInicio) {
+    atualizarAvisoExtensaoTrabalhoUI({ visivel: false });
+    return;
+  }
+
+  const lacuna = buscarTrabalhoComLacunaAntesDe(dataInicio);
+  if (!lacuna || lacuna.diasLacuna <= 0) {
+    atualizarAvisoExtensaoTrabalhoUI({ visivel: false });
+    return;
+  }
+
+  const labelDias = lacuna.diasLacuna === 1 ? '1 dia' : `${lacuna.diasLacuna} dias`;
+  atualizarAvisoExtensaoTrabalhoUI({
+    visivel: true,
+    descricao: `Há um intervalo de ${labelDias} entre o fim do seu ${lacuna.registro.tipo} (${formatarDataBR(lacuna.registro.data_fim)}) e o início desta folga. Deseja estender esse ${lacuna.registro.tipo} até ${formatarDataBR(lacuna.diaAntesFolga)}?`
+  });
 }
 
 function atualizarTelasDeEscala() {
@@ -133,14 +202,16 @@ function atualizarTelasDeEscala() {
       abrirModalNovoRegistroUI({
         dataInicialISO: iso,
         tipoInicial: 'Porto',
-        embarcacaoPadrao: (estado.perfilAtual?.embarcacao || '').trim()
+        embarcacaoPadrao: (estado.perfilAtual?.embarcacao || '').trim(),
+        onAtualizarModal: sincronizarConsentimentoExtensaoModal
       });
     },
     onMarcarFolgaDia: (iso) => {
       abrirModalNovoRegistroUI({
         dataInicialISO: iso,
         tipoInicial: 'Folga',
-        embarcacaoPadrao: (estado.perfilAtual?.embarcacao || '').trim()
+        embarcacaoPadrao: (estado.perfilAtual?.embarcacao || '').trim(),
+        onAtualizarModal: sincronizarConsentimentoExtensaoModal
       });
     }
   });
@@ -172,7 +243,7 @@ function reconciliarEscalas({ escalasServidor, escalasLocais, filaPendente }) {
   const pendentesLocais = escalasLocais.filter((escala) => {
     const id = String(escala.id);
     const isTemp = typeof escala.id === 'string' && escala.id.startsWith('temp_');
-    const isModificado = idsEmMutacao.has(id);
+    const isModificado = idsEmMutacao.has(id) || Boolean(escala.erroNegocio);
     return (isTemp || isModificado) && !idsDeletadosLocalmente.has(id);
   });
 
@@ -237,7 +308,7 @@ async function carregarEscalasApp(opcoes = { renderLocalPrimeiro: true }) {
 
     if (opcoes.renderLocalPrimeiro) {
       try {
-        escalasLocais = (await obterEscalasLocais(userId)) || [];
+        escalasLocais = /** @type {any[]} */ ((await obterEscalasLocais(userId)) || []);
         estado.registrosCache = escalasLocais;
         atualizarTelasDeEscala();
       } catch (erroIdb) {
@@ -253,7 +324,7 @@ async function carregarEscalasApp(opcoes = { renderLocalPrimeiro: true }) {
 
     try {
       if (escalasLocais.length === 0) {
-        escalasLocais = (await obterEscalasLocais(userId)) || [];
+        escalasLocais = /** @type {any[]} */ ((await obterEscalasLocais(userId)) || []);
       }
 
       const escalasServidor = await listarEscalasUsuario();
@@ -311,6 +382,10 @@ async function aplicarSessao(session) {
 
     await carregarPerfilApp();
     await carregarEscalasApp();
+
+    if (navigator.onLine) {
+      dispararSync();
+    }
   } else {
     estado.perfilAtual = null;
     estado.registrosCache = [];
@@ -321,42 +396,47 @@ async function aplicarSessao(session) {
   }
 }
 
-async function estenderUltimoTrabalhoSeNecessario(dataInicioFolga, userId) {
-  if (!dataInicioFolga || !userId) return;
-  const diaAntesFolga = subtrairUmDiaISO(dataInicioFolga);
+/**
+ * Estende o registro operacional anterior até a véspera da Folga após consentimento explícito.
+ */
+async function aplicarExtensaoTrabalhoConsentida(lacuna, userId) {
+  if (!lacuna?.registro?.id || !userId) return;
 
-  const ultimoTrabalho = [...estado.registrosCache]
-    .filter((r) =>
-      (r.tipo === 'Embarque' || r.tipo === 'Porto') &&
-      r.data_inicio <= dataInicioFolga &&
-      r.data_fim < diaAntesFolga
-    )
-    .sort((a, b) => {
-      if (a.data_fim !== b.data_fim) return b.data_fim.localeCompare(a.data_fim);
-      return String(b.id || '').localeCompare(String(a.id || ''));
-    })[0];
+  const { registro, diaAntesFolga } = lacuna;
+  const validacao = validarSobreposicaoLocal(
+    {
+      editId: registro.id,
+      tipo: registro.tipo,
+      data_inicio: registro.data_inicio,
+      data_fim: diaAntesFolga
+    },
+    estado.registrosCache
+  );
 
-  if (!ultimoTrabalho?.id) return;
+  if (!validacao.valido) {
+    throw new Error(validacao.mensagem || 'Não foi possível estender o período anterior por conflito de datas.');
+  }
 
-  const novosDiasTotais = calcularDias(ultimoTrabalho.data_inicio, diaAntesFolga);
+  const novosDiasTotais = calcularDias(registro.data_inicio, diaAntesFolga);
   const registroAtualizado = {
-    ...ultimoTrabalho,
+    ...registro,
     userId,
     user_id: userId,
     data_fim: diaAntesFolga,
     dias_totais: novosDiasTotais,
-    sincronizado: false
+    sincronizado: false,
+    erroNegocio: false
   };
 
-  const idx = estado.registrosCache.findIndex((r) => String(r.id) === String(ultimoTrabalho.id));
+  const idx = estado.registrosCache.findIndex((r) => String(r.id) === String(registro.id));
   if (idx >= 0) {
     estado.registrosCache[idx] = registroAtualizado;
   }
 
   await salvarEscalasLocais(userId, [registroAtualizado], false);
   await enfileirarMutacao('escalas', 'UPDATE', {
-    editId: ultimoTrabalho.id,
-    id: ultimoTrabalho.id,
+    editId: registro.id,
+    id: registro.id,
     userId,
     tipo: registroAtualizado.tipo,
     data_inicio: registroAtualizado.data_inicio,
@@ -384,6 +464,24 @@ async function confirmarTrabalhoAteHoje() {
       })[0];
 
     if (ultimoOperacional?.id && ultimoOperacional.data_fim < hojeIso) {
+      const validacao = validarSobreposicaoLocal(
+        {
+          editId: ultimoOperacional.id,
+          tipo: ultimoOperacional.tipo,
+          data_inicio: ultimoOperacional.data_inicio,
+          data_fim: hojeIso
+        },
+        estado.registrosCache
+      );
+
+      if (!validacao.valido) {
+        mostrarToast({
+          titulo: 'Conflito de datas',
+          mensagem: validacao.mensagem || 'Já existe outro registro operacional no caminho até hoje.'
+        });
+        return;
+      }
+
       const novosDiasTotais = calcularDias(ultimoOperacional.data_inicio, hojeIso);
       const registroEstendido = {
         ...ultimoOperacional,
@@ -391,7 +489,8 @@ async function confirmarTrabalhoAteHoje() {
         user_id: userId,
         data_fim: hojeIso,
         dias_totais: novosDiasTotais,
-        sincronizado: false
+        sincronizado: false,
+        erroNegocio: false
       };
 
       const idx = estado.registrosCache.findIndex(
@@ -413,8 +512,21 @@ async function confirmarTrabalhoAteHoje() {
         observacao: registroEstendido.observacao || null
       });
     } else if (!ultimoOperacional) {
+      const validacao = validarSobreposicaoLocal(
+        { tipo: 'Embarque', data_inicio: hojeIso, data_fim: hojeIso },
+        estado.registrosCache
+      );
+      if (!validacao.valido) {
+        mostrarToast({
+          titulo: 'Conflito de datas',
+          mensagem: validacao.mensagem || 'Já existe um registro operacional na data de hoje.'
+        });
+        return;
+      }
+
       const observacaoPadrao = (estado.perfilAtual?.embarcacao || '').trim() || null;
       const tempId = `temp_${crypto.randomUUID()}`;
+      /** @type {import('./escalaEngine.js').RegistroEscala} */
       const novoRegistro = {
         id: tempId,
         userId,
@@ -455,9 +567,9 @@ async function confirmarTrabalhoAteHoje() {
 }
 
 function vincularEventos() {
-
-document.getElementById('forecast-banner')?.addEventListener('click', async (event) => {
-    const btn = event.target.closest('#btn-confirmar-trabalho-hoje');
+  document.getElementById('forecast-banner')?.addEventListener('click', async (event) => {
+    const target = /** @type {HTMLElement | null} */ (event.target);
+    const btn = /** @type {HTMLButtonElement | null} */ (target?.closest('#btn-confirmar-trabalho-hoje'));
     if (!btn || btn.disabled) return;
 
     const textoOriginal = btn.innerText;
@@ -479,7 +591,7 @@ document.getElementById('forecast-banner')?.addEventListener('click', async (eve
       }
     }
   });
-  
+
   document.getElementById('tab-login')?.addEventListener('click', () => {
     estado.modoAuth = 'login';
     atualizarModoAuthUI('login');
@@ -492,7 +604,7 @@ document.getElementById('forecast-banner')?.addEventListener('click', async (eve
 
   document.getElementById('link-esqueci-senha')?.addEventListener('click', async (event) => {
     event.preventDefault();
-    const email = document.getElementById('auth-email')?.value.trim() || '';
+    const email = /** @type {HTMLInputElement | null} */ (document.getElementById('auth-email'))?.value.trim() || '';
     if (!email) {
       definirMensagemAuth('Digite seu e-mail no campo acima e clique novamente.');
       return;
@@ -508,8 +620,8 @@ document.getElementById('forecast-banner')?.addEventListener('click', async (eve
 
   document.getElementById('auth-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const email = document.getElementById('auth-email').value.trim();
-    const password = document.getElementById('auth-password').value;
+    const email = /** @type {HTMLInputElement} */ (document.getElementById('auth-email')).value.trim();
+    const password = /** @type {HTMLInputElement} */ (document.getElementById('auth-password')).value;
     definirMensagemAuth('Processando...');
 
     try {
@@ -527,8 +639,8 @@ document.getElementById('forecast-banner')?.addEventListener('click', async (eve
     }
   });
 
-document.getElementById('btn-sair')?.addEventListener('click', async () => {
-    const btnSair = document.getElementById('btn-sair');
+  document.getElementById('btn-sair')?.addEventListener('click', async () => {
+    const btnSair = /** @type {HTMLButtonElement | null} */ (document.getElementById('btn-sair'));
     if (btnSair?.disabled) return;
 
     const textoOriginal = btnSair ? btnSair.innerText : 'Sair';
@@ -540,7 +652,6 @@ document.getElementById('btn-sair')?.addEventListener('click', async () => {
     const userId = estado.usuarioAtual?.id || null;
 
     try {
-      // 1. Verifica se existem mutações offline retidas (incluindo itens em backoff)
       let totalPendencias = await contarPendenciasSync();
 
       if (totalPendencias > 0 && navigator.onLine) {
@@ -548,7 +659,6 @@ document.getElementById('btn-sair')?.addEventListener('click', async () => {
         totalPendencias = await contarPendenciasSync();
       }
 
-      // 2. Se ainda houver itens pendentes, exige confirmação explícita antes de purgar
       if (totalPendencias > 0) {
         const confirmarSaida = window.confirm(
           `Atenção: Você possui ${totalPendencias} lançamento(s) pendente(s) de envio ao servidor.\n\n` +
@@ -562,14 +672,9 @@ document.getElementById('btn-sair')?.addEventListener('click', async () => {
         }
       }
 
-      // 3. Encerra a sessão no Supabase
       await sairDaConta();
-
-      // 4. Purga completa do IndexedDB e localStorage
       await limparBancoLocal();
       limparTodosCachesLocais(userId);
-
-      // 5. Reseta estado em memória e volta para a tela de login
       await aplicarSessao(null);
       mostrarToast({
         titulo: 'Sessão encerrada',
@@ -578,7 +683,6 @@ document.getElementById('btn-sair')?.addEventListener('click', async () => {
       });
     } catch (erro) {
       console.error('[Logout] Erro durante o encerramento seguro de sessão:', erro);
-      // Mesmo em falha na API remota, força a limpeza local em dispositivo compartilhado
       await limparBancoLocal().catch(() => {});
       limparTodosCachesLocais(userId);
       await aplicarSessao(null);
@@ -603,27 +707,27 @@ document.getElementById('btn-sair')?.addEventListener('click', async () => {
     alternarFormularioSecao('conta');
   });
 
-document.getElementById('perfil-form')?.addEventListener('submit', async (e) => {
+  document.getElementById('perfil-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (!estado.usuarioAtual) return;
 
-    const btn = document.getElementById('btn-salvar-perfil');
+    const btn = /** @type {HTMLButtonElement} */ (document.getElementById('btn-salvar-perfil'));
     const textoOriginal = btn.innerText;
     btn.disabled = true;
     btn.innerText = 'Salvando...';
 
     try {
       const userId = estado.usuarioAtual.id;
-      const nome_exibicao = document.getElementById('input-nome').value.trim();
-      const posto = document.getElementById('select-posto').value || null;
-      const embarcacao = document.getElementById('input-embarcacao').value.trim() || null;
-      const empresa = document.getElementById('input-empresa').value.trim() || 'Atem';
-      const data_admissao = document.getElementById('input-admissao').value || null;
+      const nome_exibicao = /** @type {HTMLInputElement} */ (document.getElementById('input-nome')).value.trim();
+      const posto = /** @type {HTMLSelectElement} */ (document.getElementById('select-posto')).value || null;
+      const embarcacao = /** @type {HTMLInputElement} */ (document.getElementById('input-embarcacao')).value.trim() || null;
+      const empresa = /** @type {HTMLInputElement} */ (document.getElementById('input-empresa')).value.trim() || 'Atem';
+      const data_admissao = /** @type {HTMLInputElement} */ (document.getElementById('input-admissao')).value || null;
       const regra = normalizarRegraEscala({
-        dias_trabalho: document.getElementById('input-dias-trabalho').value,
-        dias_folga: document.getElementById('input-dias-folga').value
+        dias_trabalho: /** @type {HTMLInputElement} */ (document.getElementById('input-dias-trabalho')).value,
+        dias_folga: /** @type {HTMLInputElement} */ (document.getElementById('input-dias-folga')).value
       });
-      const inputFoto = document.getElementById('input-foto');
+      const inputFoto = /** @type {HTMLInputElement | null} */ (document.getElementById('input-foto'));
       const arquivoFoto = inputFoto?.files?.[0] || null;
 
       let avatar_url = estado.perfilAtual?.avatar_url || null;
@@ -656,17 +760,13 @@ document.getElementById('perfil-form')?.addEventListener('submit', async (e) => 
         id: userId
       };
 
-      // 1. Atualiza estado em memória e IndexedDB imediatamente
       estado.perfilAtual = perfilAtualizado;
       await salvarPerfilLocal(userId, perfilAtualizado);
-
-      // 2. Enfileira mutação no formato esperado pelo syncEngine ({ userId, dados })
       await enfileirarMutacao('perfis', 'UPDATE', {
         userId,
         dados: payload
       });
 
-      // 3. Limpa input, fecha formulário e re-renderiza perfil e projeções na hora
       if (inputFoto) inputFoto.value = '';
       fecharFormulariosPerfilEConta();
       renderizarPerfilUI({ perfil: estado.perfilAtual, usuario: estado.usuarioAtual });
@@ -679,7 +779,6 @@ document.getElementById('perfil-form')?.addEventListener('submit', async (e) => 
         });
       }
 
-      // 4. Dispara drenagem da fila em background
       dispararSync();
     } catch (erro) {
       mostrarToast({
@@ -691,12 +790,12 @@ document.getElementById('perfil-form')?.addEventListener('submit', async (e) => 
       btn.innerText = textoOriginal;
     }
   });
-  
+
   document.getElementById('conta-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const novoEmail = document.getElementById('input-novo-email').value.trim();
-    const novaSenha = document.getElementById('input-nova-senha').value;
-    const confirmaSenha = document.getElementById('input-confirma-senha').value;
+    const novoEmail = /** @type {HTMLInputElement} */ (document.getElementById('input-novo-email')).value.trim();
+    const novaSenha = /** @type {HTMLInputElement} */ (document.getElementById('input-nova-senha')).value;
+    const confirmaSenha = /** @type {HTMLInputElement} */ (document.getElementById('input-confirma-senha')).value;
     const msgEl = document.getElementById('conta-msg');
 
     if (!novoEmail && !novaSenha) {
@@ -728,11 +827,13 @@ document.getElementById('perfil-form')?.addEventListener('submit', async (e) => 
     abrirModalNovoRegistroUI({
       dataInicialISO: obterHojeISO(),
       tipoInicial: 'Folga',
-      embarcacaoPadrao: (estado.perfilAtual?.embarcacao || '').trim()
+      embarcacaoPadrao: (estado.perfilAtual?.embarcacao || '').trim(),
+      onAtualizarModal: sincronizarConsentimentoExtensaoModal
     });
   });
-document.getElementById('btn-dispensar-aviso-folga')?.addEventListener('click', async (event) => {
-    const btn = event.currentTarget;
+
+  document.getElementById('btn-dispensar-aviso-folga')?.addEventListener('click', async (event) => {
+    const btn = /** @type {HTMLButtonElement | null} */ (event.currentTarget);
     if (btn?.disabled) return;
 
     const textoOriginal = btn ? btn.innerText : '';
@@ -771,7 +872,8 @@ document.getElementById('btn-dispensar-aviso-folga')?.addEventListener('click', 
     abrirModalNovoRegistroUI({
       dataInicialISO: obterHojeISO(),
       tipoInicial: 'Porto',
-      embarcacaoPadrao: (estado.perfilAtual?.embarcacao || '').trim()
+      embarcacaoPadrao: (estado.perfilAtual?.embarcacao || '').trim(),
+      onAtualizarModal: sincronizarConsentimentoExtensaoModal
     });
   });
 
@@ -784,7 +886,7 @@ document.getElementById('btn-dispensar-aviso-folga')?.addEventListener('click', 
   });
 
   document.getElementById('modal-registro')?.addEventListener('click', (event) => {
-    if (event.target.id === 'modal-registro') {
+    if (/** @type {HTMLElement} */ (event.target).id === 'modal-registro') {
       fecharModalRegistroUI((estado.perfilAtual?.embarcacao || '').trim());
     }
   });
@@ -800,23 +902,30 @@ document.getElementById('btn-dispensar-aviso-folga')?.addEventListener('click', 
 
   document.querySelectorAll('#tipo-chips .tipo-chip').forEach((btn) => {
     btn.addEventListener('click', () => {
-      selecionarTipoRegistroUI(btn.dataset.tipo);
+      selecionarTipoRegistroUI(/** @type {HTMLElement} */ (btn).dataset.tipo);
+      sincronizarConsentimentoExtensaoModal();
     });
+  });
+
+  document.getElementById('data_inicio')?.addEventListener('change', () => {
+    sincronizarConsentimentoExtensaoModal();
   });
 
   document.getElementById('escala-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (!estado.usuarioAtual) return;
 
-    const btnSalvar = document.getElementById('btn-salvar');
+    const btnSalvar = /** @type {HTMLButtonElement} */ (document.getElementById('btn-salvar'));
     if (btnSalvar.disabled) return;
 
     const textoBtnOriginal = btnSalvar.innerText;
-    const editId = document.getElementById('edit-id').value || null;
-    const tipo = document.getElementById('tipo').value;
-    const data_inicio = document.getElementById('data_inicio').value;
-    const data_fim = document.getElementById('data_fim').value;
-    let observacao = document.getElementById('observacao').value.trim();
+    const editId = /** @type {HTMLInputElement} */ (document.getElementById('edit-id')).value || null;
+    const tipo = /** @type {import('./escalaEngine.js').TipoRegistro} */ (
+      /** @type {HTMLInputElement} */ (document.getElementById('tipo')).value
+    );
+    const data_inicio = /** @type {HTMLInputElement} */ (document.getElementById('data_inicio')).value;
+    const data_fim = /** @type {HTMLInputElement} */ (document.getElementById('data_fim')).value;
+    let observacao = /** @type {HTMLInputElement} */ (document.getElementById('observacao')).value.trim();
 
     if (!observacao && (tipo === 'Embarque' || tipo === 'Porto') && estado.perfilAtual?.embarcacao) {
       observacao = estado.perfilAtual.embarcacao.trim();
@@ -831,6 +940,19 @@ document.getElementById('btn-dispensar-aviso-folga')?.addEventListener('click', 
       return;
     }
 
+    // Validação prévia no cliente espelhando btree_gist do Postgres
+    const validacao = validarSobreposicaoLocal(
+      { editId, tipo, data_inicio, data_fim },
+      estado.registrosCache
+    );
+    if (!validacao.valido) {
+      mostrarToast({
+        titulo: 'Conflito de datas',
+        mensagem: validacao.mensagem || 'Já existe um registro operacional sobreposto a este período.'
+      });
+      return;
+    }
+
     btnSalvar.disabled = true;
     btnSalvar.innerText = editId ? 'Atualizando...' : 'Salvando...';
 
@@ -838,7 +960,15 @@ document.getElementById('btn-dispensar-aviso-folga')?.addEventListener('click', 
       const userId = estado.usuarioAtual.id;
 
       if (tipo === 'Folga') {
-        await estenderUltimoTrabalhoSeNecessario(data_inicio, userId);
+        const checkEstender = /** @type {HTMLInputElement | null} */ (
+          document.getElementById('check-estender-trabalho')
+        );
+        if (checkEstender?.checked) {
+          const lacuna = buscarTrabalhoComLacunaAntesDe(data_inicio);
+          if (lacuna) {
+            await aplicarExtensaoTrabalhoConsentida(lacuna, userId);
+          }
+        }
         estado.continuaTrabalhandoConfirmadoHoje = null;
         salvarContinuaTrabalhandoHoje(userId, null);
       }
@@ -851,6 +981,7 @@ document.getElementById('btn-dispensar-aviso-folga')?.addEventListener('click', 
         ? (existente?.id ?? (editId.startsWith('temp_') ? editId : Number(editId)))
         : `temp_${crypto.randomUUID()}`;
 
+      /** @type {any} */
       const registroOtimista = {
         ...(existente || {}),
         id: idRegistro,
@@ -862,11 +993,11 @@ document.getElementById('btn-dispensar-aviso-folga')?.addEventListener('click', 
         dias_totais,
         observacao: observacao || null,
         sincronizado: false,
-        erroNegocio: false, // Limpa o status de conflito ao tentar nova submissão
+        erroNegocio: false,
+        motivoErroNegocio: null,
         atualizadoEmLocal: new Date().toISOString()
       };
 
-      // 1. Atualiza estado em memória imediatamente
       const idx = estado.registrosCache.findIndex((r) => String(r.id) === String(idRegistro));
       if (idx >= 0) {
         estado.registrosCache[idx] = registroOtimista;
@@ -878,7 +1009,6 @@ document.getElementById('btn-dispensar-aviso-folga')?.addEventListener('click', 
         (b.data_inicio || '').localeCompare(a.data_inicio || '')
       );
 
-      // 2. Persiste no IndexedDB local e enfileira a mutação FIFO
       await salvarEscalasLocais(userId, [registroOtimista], false);
 
       if (editId) {
@@ -904,11 +1034,8 @@ document.getElementById('btn-dispensar-aviso-folga')?.addEventListener('click', 
         });
       }
 
-      // 3. Fecha modal e re-renderiza métricas, tabela e calendário instantaneamente
       fecharModalRegistroUI((estado.perfilAtual?.embarcacao || '').trim());
       atualizarTelasDeEscala();
-
-      // 4. Dispara drenagem da fila em background (não bloqueante)
       dispararSync();
     } catch (erro) {
       mostrarToast({
@@ -921,8 +1048,9 @@ document.getElementById('btn-dispensar-aviso-folga')?.addEventListener('click', 
     }
   });
 
-document.getElementById('lista-escalas')?.addEventListener('click', async (event) => {
-    const botao = event.target.closest('button[data-action]');
+  document.getElementById('lista-escalas')?.addEventListener('click', async (event) => {
+    const target = /** @type {HTMLElement | null} */ (event.target);
+    const botao = /** @type {HTMLButtonElement | null} */ (target?.closest('button[data-action]'));
     if (!botao || !estado.usuarioAtual) return;
 
     const acao = botao.dataset.action;
@@ -935,7 +1063,11 @@ document.getElementById('lista-escalas')?.addEventListener('click', async (event
 
     if (acao === 'editar') {
       const item = estado.registrosCache.find((r) => String(r.id) === String(id));
-      if (item) abrirModalEdicaoRegistroUI(item);
+      if (item) {
+        abrirModalEdicaoRegistroUI(item, {
+          onAtualizarModal: sincronizarConsentimentoExtensaoModal
+        });
+      }
       return;
     }
 
@@ -943,21 +1075,22 @@ document.getElementById('lista-escalas')?.addEventListener('click', async (event
       if (!confirm('Tem certeza que deseja apagar este registro?')) return;
 
       const userId = estado.usuarioAtual.id;
+      const itemAlvo = estado.registrosCache.find((r) => String(r.id) === String(id));
 
       try {
-        // 1. Remove da memória imediatamente
         estado.registrosCache = estado.registrosCache.filter(
           (r) => String(r.id) !== String(id)
         );
 
-        // 2. Remove do IndexedDB e enfileira na sync_queue
         await removerEscalaLocal(id);
-        await enfileirarMutacao('escalas', 'DELETE', { id, userId });
 
-        // 3. Atualiza métricas, tabela e calendário na hora
+        if (itemAlvo?.erroNegocio) {
+          await removerMutacoesPorAlvo('escalas', id);
+        } else {
+          await enfileirarMutacao('escalas', 'DELETE', { id, userId });
+        }
+
         atualizarTelasDeEscala();
-
-        // 4. Tenta sincronizar em segundo plano (se offline, a fila segura)
         dispararSync();
       } catch (erro) {
         console.error('[Escalas] Erro ao excluir registro localmente:', erro);
@@ -976,7 +1109,7 @@ document.getElementById('lista-escalas')?.addEventListener('click', async (event
     const executarLimpeza = async () => {
       await limparEscalasUsuario(estado.usuarioAtual.id);
       fecharModalRegistroUI((estado.perfilAtual?.embarcacao || '').trim());
-      await carregarEscalasApp({ renderLocalPrimeiro: false});
+      await carregarEscalasApp({ renderLocalPrimeiro: false });
     };
 
     try {
@@ -990,8 +1123,13 @@ document.getElementById('lista-escalas')?.addEventListener('click', async (event
     }
   });
 
-  window.addEventListener('online', async () => {
+  // Push-then-Pull: o syncEngine drena o Push primeiro no evento 'online'
+  // e dispara 'sync:concluido' para o app.js rodar o Pull sem corrida.
+  window.addEventListener('sync:concluido', async (evento) => {
     if (!estado.usuarioAtual) return;
+    const { interrompidoPorRede } = /** @type {CustomEvent} */ (evento).detail || {};
+    if (interrompidoPorRede) return;
+
     await carregarPerfilApp();
     await carregarEscalasApp({ renderLocalPrimeiro: false });
   });
@@ -1002,18 +1140,16 @@ document.getElementById('lista-escalas')?.addEventListener('click', async (event
     atualizarBannerOffline({ ativo: true, salvoEm: cached?.salvoEm });
   });
 
-// Aviso discreto em caso de falha na migração de localStorage -> IndexedDB
   window.addEventListener('migracao:falha', (evento) => {
-    const mensagem = evento.detail?.mensagem || 'Sincronização do armazenamento local pendente.';
+    const mensagem = /** @type {CustomEvent} */ (evento).detail?.mensagem || 'Sincronização do armazenamento local pendente.';
     mostrarToast({
       titulo: 'Aviso',
       mensagem
     });
   });
 
-  // Aviso quando o servidor rejeita uma escala por conflito de datas (ex: erro 23P01)
-window.addEventListener('sync:erro_negocio', async (evento) => {
-    const { item, erro } = evento.detail || {};
+  window.addEventListener('sync:erro_negocio', async (evento) => {
+    const { item, erro } = /** @type {CustomEvent} */ (evento).detail || {};
     const mensagem = traduzirErroSupabase(
       erro,
       'Já existe um registro de Porto, Embarque ou Folga nessas datas. Ajuste o período ou edite o lançamento existente.'
@@ -1032,18 +1168,19 @@ window.addEventListener('sync:erro_negocio', async (evento) => {
         const escalaComConflito = {
           ...estado.registrosCache[idx],
           sincronizado: false,
-          erroNegocio: true
+          erroNegocio: true,
+          motivoErroNegocio: mensagem
         };
         estado.registrosCache[idx] = escalaComConflito;
 
-      await salvarEscalasLocais(estado.usuarioAtual.id, [escalaComConflito], false);
+        await salvarEscalasLocais(estado.usuarioAtual.id, [escalaComConflito], false);
         atualizarTelasDeEscala();
       }
     }
   });
 
   window.addEventListener('sync:sucesso', (evento) => {
-    const { tabela, tempId, registroServidor } = evento.detail || {};
+    const { tabela, tempId, registroServidor } = /** @type {CustomEvent} */ (evento).detail || {};
 
     if (tabela === 'escalas' && registroServidor && estado.registrosCache) {
       const idBusca = String(tempId ?? registroServidor.id);
@@ -1055,7 +1192,8 @@ window.addEventListener('sync:erro_negocio', async (evento) => {
         ...(idx >= 0 ? estado.registrosCache[idx] : {}),
         ...registroServidor,
         sincronizado: true,
-        erroNegocio: false
+        erroNegocio: false,
+        motivoErroNegocio: null
       };
 
       if (idx >= 0) {
@@ -1064,7 +1202,6 @@ window.addEventListener('sync:erro_negocio', async (evento) => {
         estado.registrosCache.push(escalaAtualizada);
       }
 
-      // Mantém a ordenação decrescente por data_inicio
       estado.registrosCache.sort((a, b) =>
         (b.data_inicio || '').localeCompare(a.data_inicio || '')
       );
@@ -1109,12 +1246,10 @@ async function iniciarApp() {
     return;
   }
 
-  // 1. Escuta mudanças subsequentes de autenticação (login/logout)
   escutarMudancaAuth(async (sessao) => {
     await aplicarSessao(sessao);
   });
 
-  // 2. Resolve a sessão inicial salva
   try {
     const sessaoInicial = await obterSessaoAtual();
     await aplicarSessao(sessaoInicial);
