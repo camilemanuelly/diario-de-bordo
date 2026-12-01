@@ -678,3 +678,75 @@ export function gerarMapaCalendarioEPrevisao({
     }
   };
 }
+
+/**
+ * Calcula os indicadores do Radar de Rendições (7 e 15 dias), disponíveis em terra
+ * e atestados ativos da frota de forma pura e determinística.
+ * @param {Record<string, any>[]} [registros]
+ * @param {string} [hojeIso]
+ */
+export function calcularRadarFrota(registros = [], hojeIso = obterHojeISO()) {
+  const hojeDate = parseISODateLocal(hojeIso);
+
+  /** @type {{ nome: string, posto: string, embarcacao: string, tipo: string, dataFim: string, diasRestantes: number, diasTotais: number }[]} */
+  const rendicoes7d = [];
+  /** @type {{ nome: string, posto: string, embarcacao: string, tipo: string, dataFim: string, diasRestantes: number, diasTotais: number }[]} */
+  const rendicoes15d = [];
+  /** @type {{ nome: string, posto: string, embarcacao: string, dataFim: string, diasRestantes: number }[]} */
+  const disponiveisTerra = [];
+  const atestadosAtivosIds = new Set();
+
+  for (const item of registros) {
+    if (!item?.data_inicio || !item?.data_fim) continue;
+    const ativoHoje = item.data_inicio <= hojeIso && item.data_fim >= hojeIso;
+    const fimDate = parseISODateLocal(item.data_fim);
+
+    const diasRestantes = Math.round((fimDate.getTime() - hojeDate.getTime()) / MS_POR_DIA);
+    const nome = item.nome_exibicao || 'Tripulante';
+    const posto = normalizarCodigoPosto(item.posto);
+    const embarcacao = (item.embarcacao || '').trim() || 'Embarcação não informada';
+
+    if (item.tipo === 'Atestado' && ativoHoje) {
+      atestadosAtivosIds.add(item.user_id || nome);
+      continue;
+    }
+
+    if ((item.tipo === 'Embarque' || item.tipo === 'Porto') && diasRestantes >= 0 && diasRestantes <= 15) {
+      const entrada = {
+        nome,
+        posto,
+        embarcacao,
+        tipo: item.tipo,
+        dataFim: item.data_fim,
+        diasRestantes,
+        diasTotais: Number(item.dias_totais) || calcularDias(item.data_inicio, item.data_fim)
+      };
+      if (diasRestantes <= 7) {
+        rendicoes7d.push(entrada);
+      } else {
+        rendicoes15d.push(entrada);
+      }
+    }
+
+    if (item.tipo === 'Folga' && diasRestantes >= -2 && diasRestantes <= 7) {
+      disponiveisTerra.push({
+        nome,
+        posto,
+        embarcacao,
+        dataFim: item.data_fim,
+        diasRestantes
+      });
+    }
+  }
+
+  rendicoes7d.sort((a, b) => a.diasRestantes - b.diasRestantes);
+  rendicoes15d.sort((a, b) => a.diasRestantes - b.diasRestantes);
+  disponiveisTerra.sort((a, b) => a.diasRestantes - b.diasRestantes);
+
+  return {
+    rendicoes7d,
+    rendicoes15d,
+    disponiveisTerra,
+    totalAtestadosAtivos: atestadosAtivosIds.size
+  };
+}

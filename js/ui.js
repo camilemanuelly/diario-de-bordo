@@ -7,7 +7,8 @@ import {
   normalizarRegraEscala,
   obterHojeISO,
   obterPostoInfo,
-  parseISODateLocal
+  parseISODateLocal,
+  calcularRadarFrota
 } from './escalaEngine.js';
 
 export function escaparHTML(valor) {
@@ -580,79 +581,6 @@ export function alternarPainelFrotaUI(ehGestor, resumoPapel = '') {
 }
 
 /**
- * Calcula os indicadores do Radar de Rendições (7 e 15 dias) e disponíveis em terra.
- * @param {Record<string, any>[]} registros
- * @param {string} hojeIso
- */
-function calcularRadarFrota(registros, hojeIso) {
-  const hojeDate = parseISODateLocal(hojeIso);
-  const msDia = 86400000;
-
-  /** @type {{ nome: string, posto: string, embarcacao: string, tipo: string, dataFim: string, diasRestantes: number, diasTotais: number }[]} */
-  const rendicoes7d = [];
-  /** @type {{ nome: string, posto: string, embarcacao: string, tipo: string, dataFim: string, diasRestantes: number, diasTotais: number }[]} */
-  const rendicoes15d = [];
-  /** @type {{ nome: string, posto: string, embarcacao: string, dataFim: string, diasRestantes: number }[]} */
-  const disponiveisTerra = [];
-  const atestadosAtivosIds = new Set();
-
-  for (const item of registros) {
-    if (!item?.data_inicio || !item?.data_fim) continue;
-    const ativoHoje = item.data_inicio <= hojeIso && item.data_fim >= hojeIso;
-    const fimDate = parseISODateLocal(item.data_fim);
-    if (!hojeDate || !fimDate) continue;
-
-    const diasRestantes = Math.round((fimDate.getTime() - hojeDate.getTime()) / msDia);
-    const nome = item.nome_exibicao || 'Tripulante';
-    const posto = normalizarCodigoPosto(item.posto);
-    const embarcacao = (item.embarcacao || '').trim() || 'Embarcação não informada';
-
-    if (item.tipo === 'Atestado' && ativoHoje) {
-      atestadosAtivosIds.add(item.user_id || nome);
-      continue;
-    }
-
-    if ((item.tipo === 'Embarque' || item.tipo === 'Porto') && diasRestantes >= 0 && diasRestantes <= 15) {
-      const entrada = {
-        nome,
-        posto,
-        embarcacao,
-        tipo: item.tipo,
-        dataFim: item.data_fim,
-        diasRestantes,
-        diasTotais: Number(item.dias_totais) || calcularDias(item.data_inicio, item.data_fim)
-      };
-      if (diasRestantes <= 7) {
-        rendicoes7d.push(entrada);
-      } else {
-        rendicoes15d.push(entrada);
-      }
-    }
-
-    if (item.tipo === 'Folga' && diasRestantes >= -2 && diasRestantes <= 7) {
-      disponiveisTerra.push({
-        nome,
-        posto,
-        embarcacao,
-        dataFim: item.data_fim,
-        diasRestantes
-      });
-    }
-  }
-
-  rendicoes7d.sort((a, b) => a.diasRestantes - b.diasRestantes);
-  rendicoes15d.sort((a, b) => a.diasRestantes - b.diasRestantes);
-  disponiveisTerra.sort((a, b) => a.diasRestantes - b.diasRestantes);
-
-  return {
-    rendicoes7d,
-    rendicoes15d,
-    disponiveisTerra,
-    totalAtestadosAtivos: atestadosAtivosIds.size
-  };
-}
-
-/**
  * Renderiza o Radar de Rendições e a tabela consolidada da frota com mascaramento LGPD.
  * @param {{
  *   registros?: Record<string, any>[],
@@ -844,20 +772,32 @@ export function alternarPainelEquipeUI(ehAdmin, nomeOrganizacao = '') {
 }
 
 /**
- * Renderiza a tabela de gestão de papéis da equipe.
+ * Renderiza a tabela de gestão de papéis da equipe com filtro instantâneo.
  * @param {import('./supabaseClient.js').MembroEquipe[]} membros
  * @param {string} currentUserId
+ * @param {string} [termoBusca]
  */
-export function renderizarTabelaEquipeUI(membros, currentUserId) {
+export function renderizarTabelaEquipeUI(membros, currentUserId, termoBusca = '') {
   const tbody = document.getElementById('tbody-equipe');
   if (!tbody) return;
 
-  if (!Array.isArray(membros) || membros.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="4" style="text-align:center; color:#94a3b8;">Nenhum colaborador encontrado nesta organização.</td></tr>`;
+  const buscaNormalizada = termoBusca.trim().toLowerCase();
+  const filtrados = (membros || []).filter((m) => {
+    if (!buscaNormalizada) return true;
+    const alvo = [
+      m.nome_exibicao || '',
+      normalizarCodigoPosto(m.posto || ''),
+      m.embarcacao || ''
+    ].join(' ').toLowerCase();
+    return alvo.includes(buscaNormalizada);
+  });
+
+  if (filtrados.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="4" style="text-align:center; color:#94a3b8;">Nenhum colaborador encontrado para o filtro informado.</td></tr>`;
     return;
   }
 
-  tbody.innerHTML = membros.map((m) => {
+  tbody.innerHTML = filtrados.map((m) => {
     const ehProprioUsuario = m.user_id === currentUserId;
     const nome = escaparHTML(m.nome_exibicao || 'Tripulante sem nome');
     const posto = m.posto ? ` <span class="tag" style="font-size:0.72rem; padding:1px 6px;">${escaparHTML(normalizarCodigoPosto(m.posto))}</span>` : '';
@@ -885,7 +825,7 @@ export function renderizarTabelaEquipeUI(membros, currentUserId) {
           <button
             type="button"
             class="btn-primary btn-salvar-papel"
-            style="padding: 6px 12px; font-size: 0.82rem;"
+            style="padding: 6px 12px; font-size: 0.82rem; min-width: 84px;"
             data-membro-id="${escaparHTML(m.membro_id)}"
             ${ehProprioUsuario ? 'disabled' : ''}
           >

@@ -11,7 +11,8 @@ import {
   parseISODateLocal,
   resolverLinhaDoTempoDiaria,
   subtrairUmDiaISO,
-  validarSobreposicaoLocal
+  validarSobreposicaoLocal,
+  calcularRadarFrota
 } from '../js/escalaEngine.js';
 
 test('normalizarRegraEscala usa 10x5 como padrão e aplica mínimo 1 para valores inválidos', () => {
@@ -347,4 +348,61 @@ test('validarSobreposicaoLocal espelha btree_gist: bloqueia colisão operacional
     existentes
   );
   assert.equal(atestadoSobreposto.valido, true);
+});
+
+test('calcularRadarFrota classifica rendições (7d e 15d), disponíveis em terra e atestados ativos', () => {
+  const frota = [
+    {
+      user_id: 'u1',
+      nome_exibicao: 'Carlos Silva',
+      posto: 'CFL',
+      embarcacao: 'Empurrador Solimões',
+      tipo: 'Embarque',
+      data_inicio: '2026-11-15',
+      data_fim: '2026-12-05' // +4 dias -> 7d
+    },
+    {
+      user_id: 'u2',
+      nome_exibicao: 'Marcos Souza',
+      posto: 'SUF',
+      embarcacao: 'Empurrador Madeira',
+      tipo: 'Embarque',
+      data_inicio: '2026-11-23',
+      data_fim: '2026-12-13' // +12 dias -> 15d
+    },
+    {
+      user_id: 'u3',
+      nome_exibicao: 'Lucas Lima',
+      posto: 'MFC',
+      embarcacao: 'Empurrador Solimões',
+      tipo: 'Folga',
+      data_inicio: '2026-11-23',
+      data_fim: '2026-12-02' // +1 dia -> disponíveis em terra
+    },
+    {
+      user_id: 'u4',
+      nome_exibicao: 'João Mendes',
+      posto: 'MFM',
+      embarcacao: 'Empurrador Madeira',
+      tipo: 'Atestado',
+      data_inicio: '2026-11-30',
+      data_fim: '2026-12-03' // ativo hoje -> contagem sigilosa
+    }
+  ];
+
+  const radar = calcularRadarFrota(frota, '2026-12-01');
+
+  assert.equal(radar.rendicoes7d.length, 1);
+  assert.equal(radar.rendicoes7d[0].nome, 'Carlos Silva');
+  assert.equal(radar.rendicoes7d[0].diasRestantes, 4);
+
+  assert.equal(radar.rendicoes15d.length, 1);
+  assert.equal(radar.rendicoes15d[0].nome, 'Marcos Souza');
+  assert.equal(radar.rendicoes15d[0].diasRestantes, 12);
+
+  assert.equal(radar.disponiveisTerra.length, 1);
+  assert.equal(radar.disponiveisTerra[0].nome, 'Lucas Lima');
+  assert.equal(radar.disponiveisTerra[0].diasRestantes, 1);
+
+  assert.equal(radar.totalAtestadosAtivos, 1);
 });

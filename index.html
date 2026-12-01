@@ -343,7 +343,7 @@
       </div>
     </section>
 
-    <section id="secao-equipe" class="block" style="display: none; border-color: rgba(167, 139, 250, 0.35);">
+<section id="secao-equipe" class="block" style="display: none; border-color: rgba(167, 139, 250, 0.35);">
       <div class="history-header" style="flex-wrap: wrap; gap: 10px;">
         <div>
           <h2 class="block-title" style="margin: 0;">Equipe e Permissões (Admin)</h2>
@@ -351,7 +351,16 @@
             Gerencie os níveis de acesso dos tripulantes e gestores da organização
           </span>
         </div>
-        <button type="button" id="btn-atualizar-equipe" class="btn-secondary">Atualizar</button>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+          <input
+            type="search"
+            id="filtro-equipe-busca"
+            class="btn-secondary"
+            style="padding: 6px 10px; font-size: 0.85rem; min-width: 220px;"
+            placeholder="Buscar por nome, posto ou barco..."
+          >
+          <button type="button" id="btn-atualizar-equipe" class="btn-secondary">Atualizar</button>
+        </div>
       </div>
 
       <div class="table-wrap">
