@@ -4,6 +4,26 @@
   --positive: #4ade80;
   --negative: #f87171;
   --warning: #fbbf24;
+
+/* --- Áreas de toque e Safe Area --- */
+  --touch-min: 48px;
+  --touch-compact: 44px;
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+
+  /* --- Superfícies sólidas de alto contraste --- */
+  --surface-banner-offline: #0c3553;
+  --border-banner-offline: #38bdf8;
+  --text-banner-offline: #e0f2fe;
+
+  --badge-pendente-bg: #452707;
+  --badge-pendente-border: #f59e0b;
+  --badge-pendente-text: #fef3c7;
+
+  --badge-conflito-bg: #4c1118;
+  --badge-conflito-border: #f87171;
+  --badge-conflito-text: #fee2e2;
+
+  --surface-card-solid: #0f213d;
 }
 
 * {
@@ -48,6 +68,7 @@ body::before {
   width: 100%;
   max-width: 960px;
   margin: auto;
+  padding-bottom: calc(96px + var(--safe-bottom)); /* <-- ENTRA */
   position: relative;
   z-index: 2;
 }
@@ -61,10 +82,20 @@ body::before {
   margin-bottom: 18px;
   padding: 12px 16px;
   border-radius: 12px;
-  background: rgba(56, 189, 248, 0.14);
-  border: 1px solid rgba(56, 189, 248, 0.42);
-  color: #bae6fd;
+  background: var(--surface-banner-offline);
+  border: 1.5px solid var(--border-banner-offline);
+  color: var(--text-banner-offline);
   font-size: 0.84rem;
+}
+
+.offline-banner::before {
+  content: '';
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #38bdf8;
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.25);
+  flex-shrink: 0;
 }
 
 /* Autenticação */
@@ -459,9 +490,9 @@ body::before {
   margin-bottom: 18px;
   padding: 14px 16px;
   border-radius: 12px;
-  background: rgba(251, 191, 36, 0.12);
-  border: 1px solid rgba(251, 191, 36, 0.45);
-  color: #fde68a;
+  background: var(--badge-pendente-bg);
+  border: 1px solid var(--badge-pendente-border);
+  color: var(--badge-pendente-text);
 }
 
 .aviso-folga-conteudo {
@@ -744,8 +775,10 @@ body::before {
   gap: 8px;
 }
 
+/* Regra base de todos os botões (logo acima de .btn-primary) */
 button {
-  height: 40px;
+  height: auto;              /* substitui height: 40px; */
+  min-height: var(--touch-compact); /* garante área de toque de 44px */
   padding: 0 16px;
   border-radius: 8px;
   border: 1px solid transparent;
@@ -780,9 +813,10 @@ button {
 .fab-add {
   position: fixed;
   right: 24px;
-  bottom: 24px;
+  bottom: calc(20px + var(--safe-bottom)); 
   z-index: 40;
-  height: 54px;
+  height: auto;                           
+  min-height: 54px;                        
   padding: 0 22px;
   border-radius: 999px;
   border: 1px solid rgba(147, 197, 253, 0.35);
@@ -883,7 +917,7 @@ button {
 }
 
 .tipo-chip {
-  height: 40px;
+  height: auto; min-height: var(--touch-min);
   padding: 0 8px;
   border-radius: 10px;
   border: 1px solid rgba(120, 170, 230, 0.2);
@@ -942,6 +976,29 @@ button {
   font-weight: 600;
 }
 
+.alerta-conflito-modal {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--badge-conflito-bg);
+  border: 1px solid var(--badge-conflito-border);
+  color: var(--badge-conflito-text);
+  font-size: 0.84rem;
+  line-height: 1.45;
+}
+
+.bloco-extensao {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--badge-pendente-bg);
+  border: 1px solid var(--badge-pendente-border);
+  color: var(--badge-pendente-text);
+  font-size: 0.84rem;
+  line-height: 1.45;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
 /* Tabela de histórico */
 .table-wrap {
   overflow-x: auto;
@@ -973,6 +1030,29 @@ td {
   border-radius: 5px;
   font-size: 0.74rem;
   background: rgba(255, 255, 255, 0.06);
+}
+
+.badge-status-pendente,
+.badge-status-conflito {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.badge-status-pendente {
+  background: var(--badge-pendente-bg);
+  border: 1px solid var(--badge-pendente-border);
+  color: var(--badge-pendente-text);
+}
+
+.badge-status-conflito {
+  background: var(--badge-conflito-bg);
+  border: 1px solid var(--badge-conflito-border);
+  color: var(--badge-conflito-text);
 }
 
 .row-actions {
@@ -1295,13 +1375,13 @@ td {
     font-size: 0.56rem;
     line-height: 1.1;
   }
-}
 
   /* Botão flutuante e modal */
   .fab-add {
     right: 16px;
-    bottom: 18px;
-    height: 52px;
+    bottom: calc(20px + var(--safe-bottom));
+    height: auto;
+    min-height: 54px;
     padding: 0 20px;
   }
 
@@ -1313,8 +1393,17 @@ td {
   .modal-card {
     max-width: 100%;
     border-radius: 22px 22px 0 0;
-    padding: 22px 18px 28px;
+    padding: 22px 18px calc(24px + var(--safe-bottom));
     border-bottom: none;
+  }
+
+  .tipo-chips {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .modal-footer button {
+    min-height: var(--touch-min);
+    flex: 1;
   }
 
   .modal-dates {
@@ -1403,5 +1492,10 @@ td {
     justify-content: flex-end;
     gap: 12px;
     padding-top: 10px;
+  }
+
+  .table-wrap tbody td button {
+    min-height: var(--touch-compact);
+    padding: 8px 14px;
   }
 }
