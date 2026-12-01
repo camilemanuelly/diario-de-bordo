@@ -826,3 +826,73 @@ export function renderizarTabelaFrotaUI({
     tbody.appendChild(tr);
   }
 }
+
+/**
+ * Exibe ou oculta o painel administrativo de equipe conforme o papel admin_org.
+ * @param {boolean} ehAdmin
+ * @param {string} [nomeOrganizacao]
+ */
+export function alternarPainelEquipeUI(ehAdmin, nomeOrganizacao = '') {
+  const secao = document.getElementById('secao-equipe');
+  const subtitulo = document.getElementById('equipe-subtitulo');
+  if (!secao) return;
+
+  secao.style.display = ehAdmin ? 'block' : 'none';
+  if (ehAdmin && subtitulo && nomeOrganizacao) {
+    subtitulo.textContent = `${nomeOrganizacao} · Gerencie os níveis de acesso da tripulação`;
+  }
+}
+
+/**
+ * Renderiza a tabela de gestão de papéis da equipe.
+ * @param {import('./supabaseClient.js').MembroEquipe[]} membros
+ * @param {string} currentUserId
+ */
+export function renderizarTabelaEquipeUI(membros, currentUserId) {
+  const tbody = document.getElementById('tbody-equipe');
+  if (!tbody) return;
+
+  if (!Array.isArray(membros) || membros.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="4" style="text-align:center; color:#94a3b8;">Nenhum colaborador encontrado nesta organização.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = membros.map((m) => {
+    const ehProprioUsuario = m.user_id === currentUserId;
+    const nome = escaparHTML(m.nome_exibicao || 'Tripulante sem nome');
+    const posto = m.posto ? ` <span class="tag" style="font-size:0.72rem; padding:1px 6px;">${escaparHTML(normalizarCodigoPosto(m.posto))}</span>` : '';
+    const embarcacao = escaparHTML(m.embarcacao || '—');
+    const badgeVoce = ehProprioUsuario ? ` <span class="tag" style="font-size:0.72rem; padding:1px 6px;">Você</span>` : '';
+
+    return `
+      <tr data-membro-id="${escaparHTML(m.membro_id)}">
+        <td data-label="Colaborador"><strong>${nome}</strong>${posto}${badgeVoce}</td>
+        <td data-label="Embarcação">${embarcacao}</td>
+        <td data-label="Papel de Acesso">
+          <select
+            class="select-papel-membro btn-secondary"
+            style="padding: 6px 10px; font-size: 0.85rem; width: 100%; max-width: 240px;"
+            data-membro-id="${escaparHTML(m.membro_id)}"
+            ${ehProprioUsuario ? 'disabled title="Você não pode alterar seu próprio nível de acesso"' : ''}
+          >
+            <option value="tripulante" ${m.papel === 'tripulante' ? 'selected' : ''}>Tripulante (Escala pessoal)</option>
+            <option value="comandante" ${m.papel === 'comandante' ? 'selected' : ''}>Comandante (Visão da Frota)</option>
+            <option value="rh" ${m.papel === 'rh' ? 'selected' : ''}>RH / Gestor (Visão da Frota)</option>
+            <option value="admin_org" ${m.papel === 'admin_org' ? 'selected' : ''}>Admin da Organização</option>
+          </select>
+        </td>
+        <td data-label="Ação">
+          <button
+            type="button"
+            class="btn-primary btn-salvar-papel"
+            style="padding: 6px 12px; font-size: 0.82rem;"
+            data-membro-id="${escaparHTML(m.membro_id)}"
+            ${ehProprioUsuario ? 'disabled' : ''}
+          >
+            Salvar
+          </button>
+        </td>
+      </tr>
+    `;
+  }).join('');
+}

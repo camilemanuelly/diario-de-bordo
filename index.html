@@ -342,6 +342,34 @@
         </table>
       </div>
     </section>
+
+    <section id="secao-equipe" class="block" style="display: none; border-color: rgba(167, 139, 250, 0.35);">
+      <div class="history-header" style="flex-wrap: wrap; gap: 10px;">
+        <div>
+          <h2 class="block-title" style="margin: 0;">Equipe e Permissões (Admin)</h2>
+          <span id="equipe-subtitulo" class="meta" style="font-size: 0.82rem;">
+            Gerencie os níveis de acesso dos tripulantes e gestores da organização
+          </span>
+        </div>
+        <button type="button" id="btn-atualizar-equipe" class="btn-secondary">Atualizar</button>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Colaborador</th>
+              <th>Embarcação</th>
+              <th>Papel de Acesso</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="tbody-equipe">
+            <tr><td colspan="4" style="text-align:center; color:#94a3b8;">Carregando equipe...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
     
     <button type="button" id="btn-novo-registro" class="fab-add">
       <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

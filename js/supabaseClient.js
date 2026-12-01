@@ -284,7 +284,7 @@ export async function obterVinculosGestaoUsuario(userId) {
     .from('membros_organizacao')
     .select('id, organizacao_id, papel, embarcacao, organizacoes(nome)')
     .eq('user_id', userId)
-    .in('papel', ['comandante', 'rh']);
+    .in('papel', ['comandante', 'rh', 'admin_org']);
 
   if (error) {
     console.warn('[Gestão] Falha ao consultar vínculos de gestão:', error);
@@ -350,5 +350,50 @@ export async function excluirEscalaPorId(id) {
 export async function limparEscalasUsuario(userId) {
   const sb = obterClienteSupabase();
   const { error } = await sb.from('escalas').delete().eq('user_id', userId);
+  if (error) throw error;
+}
+
+/**
+ * @typedef {Object} MembroEquipe
+ * @property {string} membro_id
+ * @property {string} organizacao_id
+ * @property {string} user_id
+ * @property {'tripulante' | 'comandante' | 'rh' | 'admin_org'} papel
+ * @property {string | null} embarcacao
+ * @property {string | null} nome_exibicao
+ * @property {string | null} posto
+ * @property {string | null} empresa
+ */
+
+/**
+ * Lista os membros vinculados a uma organização para o Admin da Organização.
+ * @param {string} organizacaoId
+ * @returns {Promise<MembroEquipe[]>}
+ */
+export async function listarMembrosEquipe(organizacaoId) {
+  if (!organizacaoId) return [];
+  const sb = obterClienteSupabase();
+  const { data, error } = await sb
+    .from('vw_equipe_organizacao')
+    .select('*')
+    .eq('organizacao_id', organizacaoId)
+    .order('nome_exibicao', { ascending: true });
+
+  if (error) throw error;
+  return /** @type {MembroEquipe[]} */ (data || []);
+}
+
+/**
+ * Atualiza o papel de acesso de um membro da organização.
+ * @param {string} membroId
+ * @param {'tripulante' | 'comandante' | 'rh' | 'admin_org'} novoPapel
+ */
+export async function atualizarPapelMembro(membroId, novoPapel) {
+  const sb = obterClienteSupabase();
+  const { error } = await sb
+    .from('membros_organizacao')
+    .update({ papel: novoPapel })
+    .eq('id', membroId);
+
   if (error) throw error;
 }

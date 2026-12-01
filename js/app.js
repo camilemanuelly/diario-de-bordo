@@ -38,7 +38,9 @@ import {
   traduzirErroSupabase,
   uploadAvatarUsuario,
   listarEscalasFrota,
-  obterVinculosGestaoUsuario
+  obterVinculosGestaoUsuario,
+  atualizarPapelMembro,
+  listarMembrosEquipe
 } from './supabaseClient.js';
 
 import {
@@ -61,7 +63,9 @@ import {
   renderizarTabelaEscalasUI,
   selecionarTipoRegistroUI,
   alternarPainelFrotaUI,
-  renderizarTabelaFrotaUI
+  renderizarTabelaFrotaUI,
+  alternarPainelEquipeUI,
+  renderizarTabelaEquipeUI
 } from './ui.js';
 
 import {
@@ -388,11 +392,33 @@ function atualizarTabelaFrotaComFiltros(offline = !navigator.onLine) {
   });
 }
 
+async function carregarEquipeApp() {
+  if (!estado.usuarioAtual || !navigator.onLine) {
+    alternarPainelEquipeUI(false);
+    return;
+  }
+
+  const vinculoAdmin = estado.vinculosGestao.find((v) => v.papel === 'admin_org');
+  if (!vinculoAdmin) {
+    alternarPainelEquipeUI(false);
+    return;
+  }
+
+  try {
+    alternarPainelEquipeUI(true, vinculoAdmin.organizacoes?.nome || 'Organização');
+    const membros = await listarMembrosEquipe(vinculoAdmin.organizacao_id);
+    renderizarTabelaEquipeUI(membros, estado.usuarioAtual.id);
+  } catch (erro) {
+    console.warn('[Admin] Falha ao carregar equipe da organização:', erro);
+  }
+}
+
 async function carregarFrotaApp() {
   if (!estado.usuarioAtual) {
     estado.vinculosGestao = [];
     estado.escalasFrotaCache = [];
     alternarPainelFrotaUI(false);
+    alternarPainelEquipeUI(false);
     return;
   }
 
@@ -411,13 +437,18 @@ async function carregarFrotaApp() {
     if (vinculos.length === 0) {
       estado.escalasFrotaCache = [];
       alternarPainelFrotaUI(false);
+      alternarPainelEquipeUI(false);
       return;
     }
 
     const resumo = vinculos
       .map((v) => {
         const orgNome = v.organizacoes?.nome || 'Organização';
-        const papelLabel = v.papel === 'rh' ? 'Gestão RH' : 'Comandante';
+        const papelLabel = v.papel === 'admin_org'
+          ? 'Admin da Organização'
+          : v.papel === 'rh'
+            ? 'Gestão RH'
+            : 'Comandante';
         return `${papelLabel} · ${orgNome}`;
       })
       .join(' | ');
@@ -425,6 +456,7 @@ async function carregarFrotaApp() {
     alternarPainelFrotaUI(true, resumo);
     estado.escalasFrotaCache = await listarEscalasFrota();
     atualizarTabelaFrotaComFiltros(false);
+    await carregarEquipeApp();
   } catch (erro) {
     console.warn('[Frota] Falha ao carregar visão da frota:', erro);
     if (estado.vinculosGestao.length > 0) {
@@ -471,6 +503,8 @@ async function aplicarSessao(session) {
     estado.registrosCache = [];
     estado.vinculosGestao = [];
     estado.escalasFrotaCache = [];
+    alternarPainelFrotaUI(false);
+    alternarPainelEquipeUI(false);
     alternarPainelFrotaUI(false);
     estado.avisoFolgaDispensadoData = null;
     estado.continuaTrabalhandoConfirmadoHoje = null;
@@ -1340,6 +1374,47 @@ function vincularEventos() {
     await carregarFrotaApp();
   });
 }
+
+document.getElementById('btn-atualizar-equipe')?.addEventListener('click', async () => {
+    await carregarEquipeApp();
+  });
+
+  document.getElementById('tbody-equipe')?.addEventListener('click', async (event) => {
+    const target = /** @type {HTMLElement | null} */ (event.target);
+    const btn = /** @type {HTMLButtonElement | null} */ (target?.closest('button.btn-salvar-papel'));
+    if (!btn || btn.disabled) return;
+
+    const membroId = btn.dataset.membroId;
+    const select = /** @type {HTMLSelectElement | null} */ (
+      document.querySelector(`select.select-papel-membro[data-membro-id="${membroId}"]`)
+    );
+    if (!membroId || !select) return;
+
+    const novoPapel = /** @type {'tripulante' | 'comandante' | 'rh' | 'admin_org'} */ (select.value);
+    const textoOriginal = btn.innerText;
+    btn.disabled = true;
+    btn.innerText = 'Salvando...';
+
+    try {
+      await atualizarPapelMembro(membroId, novoPapel);
+      mostrarToast({
+        titulo: 'Permissão atualizada',
+        mensagem: 'O nível de acesso do colaborador foi atualizado com sucesso.',
+        tipo: 'info'
+      });
+      await carregarEquipeApp();
+    } catch (erro) {
+      mostrarToast({
+        titulo: 'Falha ao atualizar acesso',
+        mensagem: traduzirErroSupabase(erro, 'Não foi possível alterar o papel deste colaborador.')
+      });
+    } finally {
+      if (btn.isConnected) {
+        btn.disabled = false;
+        btn.innerText = textoOriginal;
+      }
+    }
+  });
 
 export function registrarServiceWorker() {
   const podeRegistrar =
