@@ -1,4 +1,4 @@
-# 🚢 Diário de Bordo Fluvial
+# Diário de Bordo Fluvial
 
 > **Aplicação Web Progressiva (PWA) Offline-First para Gestão Operacional de Escalas, Previsão de Rendições e Governança de Equipes no Transporte Fluvial.**
 
@@ -9,7 +9,7 @@
 
 ---
 
-## 📌 Visão Geral & Problema Resolvido
+## Visão Geral & Problema Resolvido
 
 Na navegação fluvial da Região Norte, comboios e empurradores passam dias ou semanas operando em trechos sem sinal de telefonia ou internet móvel. Esse isolamento gera dois gargalos críticos na gestão operacional:
 
@@ -20,19 +20,19 @@ O **Diário de Bordo Fluvial** resolve esse cenário com arquitetura **100% Offl
 
 ---
 
-## 🚀 Principais Funcionalidades
+## Principais Funcionalidades
 
-### 📱 1. Operação do Tripulante (Offline-First)
+### 1. Operação do Tripulante (Offline-First)
 - **Lançamentos sem internet:** Cadastro, edição e exclusão de períodos de *Porto*, *Embarque*, *Folga* e *Atestado* gravados localmente no IndexedDB.
 - **Fila de Sincronização Resiliente (`sync_queue`):** Reconciliação Push-then-Pull com coalescência de mutações pendentes, identificação provisória (`temp_UUID`) e tratamento de conflitos de datas (`btree_gist`).
 - **Motor de Cálculos Civis em UTC:** Aritmética inteira sem erro de ponto flutuante (IEEE-754) e datas civis imunes a deslocamento de fuso horário, com suspensão automática de ciclo durante atestados médicos.
 
-### 🚨 2. Visão da Frota & Radar de Rendições
+### 2. Visão da Frota & Radar de Rendições
 - **Radar de Rendições (7 e 15 dias):** Destaca automaticamente tripulantes com embarque vencendo nos próximos 7 dias (rendições urgentes) e entre 8 e 15 dias (planejamento logístico).
 - **Disponíveis em Terra:** Lista tripulantes que estão em folga e concluindo o ciclo de descanso regulamentar para substituição imediata.
 - **Boletim Semanal em 1 Clique:** Botão *Copiar Resumo da Semana* que gera um relatório formatado pronto para colar no WhatsApp da supervisão e operações.
 
-### 🛡️ 3. Governança Corporativa & LGPD (Art. 11)
+### 3. Governança Corporativa & LGPD (Art. 11)
 - **Hierarquia Multi-Tenant em 3 Níveis:**
   - **Admin da Organização (`admin_org`):** Painel administrativo *Equipe e Permissões* para promover ou alterar papéis de acesso (`Tripulante`, `Comandante`, `RH` ou `Admin`) diretamente pela interface, com busca instantânea e trava contra auto-rebaixamento.
   - **Gestão Operacional (`rh` / `comandante`):** Acesso consolidado à Visão da Frota, Radar de Rendições e Resumo Semanal.
@@ -41,7 +41,7 @@ O **Diário de Bordo Fluvial** resolve esse cenário com arquitetura **100% Offl
 
 ---
 
-## 🛠️ Stack Tecnológica
+## Stack Tecnológica
 
 | Camada | Tecnologias Utilizadas |
 | :--- | :--- |
@@ -54,7 +54,7 @@ O **Diário de Bordo Fluvial** resolve esse cenário com arquitetura **100% Offl
 
 ---
 
-## 🧪 Qualidade de Código & Testes Automatizados
+## Qualidade de Código & Testes Automatizados
 
 ```bash
 # 1. Verificação estática de tipos (TypeScript / JSDoc)
@@ -76,7 +76,7 @@ npx playwright test
 
 ---
 
-## 📂 Arquitetura do Projeto
+## Arquitetura do Projeto
 
 ```text
 diario-de-bordo/
@@ -104,7 +104,7 @@ diario-de-bordo/
 
 ---
 
-## 👩‍💻 Autora
+## Autora
 
 **Camile Manuelly Nunes**  
 Estudante de Engenharia de Software | Apoio Operacional, Dados & Soluções Digitais  

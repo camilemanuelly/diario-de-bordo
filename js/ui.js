@@ -252,9 +252,9 @@ export function renderizarTabelaEscalasUI(registros) {
     let badgeStatus = '';
     if (item.erroNegocio) {
       const tituloErro = escaparHTML(item.motivoErroNegocio || 'Conflito de datas com o servidor');
-      badgeStatus = `<span class="tag" style="background: rgba(248, 113, 113, 0.2); border: 1px solid rgba(248, 113, 113, 0.45); color: #fca5a5; font-size: 0.72rem; padding: 2px 6px;" title="${tituloErro}">Conflito</span>`;
+      badgeStatus = `<span class="tag badge-status-conflito" title="${tituloErro}">Conflito</span>`;
     } else if (item.sincronizado === false) {
-      badgeStatus = `<span class="tag" style="background: rgba(251, 191, 36, 0.16); border: 1px solid rgba(251, 191, 36, 0.4); color: #fde68a; font-size: 0.72rem; padding: 2px 6px;" title="Aguardando conexão para sincronizar">Pendente</span>`;
+      badgeStatus = `<span class="tag badge-status-pendente" title="Aguardando conexão para sincronizar">Pendente</span>`;
     }
 
     const textoBotaoEditar = item.erroNegocio ? 'Resolver conflito' : 'Editar';
@@ -623,20 +623,24 @@ export function renderizarTabelaFrotaUI({
 
   // Renderiza o Radar de Rendições (7d, 15d e Disponíveis em Terra)
   if (radarEl) {
+    radarEl.className = 'radar-grid';
     const hojeIso = obterHojeISO();
     const radar = calcularRadarFrota(filtrados, hojeIso);
 
-    const renderListaRendicao = (lista, corDestaque) => {
+    const renderListaRendicao = (lista) => {
       if (lista.length === 0) {
         return `<p style="margin:6px 0 0; font-size:0.82rem; color:#94a3b8;">Nenhuma rendição prevista neste horizonte.</p>`;
       }
-      return `<ul style="margin:8px 0 0; padding-left:16px; font-size:0.83rem; line-height:1.45; color:#e2e8f0;">
+      return `<ul class="radar-lista">
         ${lista.map((r) => {
           const prazo = r.diasRestantes === 0 ? 'vence hoje' : `em ${formatarContagemDias(r.diasRestantes)}`;
           const postoTag = r.posto ? ` (${escaparHTML(r.posto)})` : '';
-          return `<li style="margin-bottom:4px;">
-            <strong>${escaparHTML(r.nome)}</strong>${postoTag} · <span style="color:${corDestaque};">${escaparHTML(r.embarcacao)}</span><br>
-            <span style="color:#94a3b8; font-size:0.79rem;">Fecha ${r.diasTotais}d em ${formatarDataBR(r.dataFim)} (${prazo})</span>
+          return `<li>
+            <div>
+              <strong>${escaparHTML(r.nome)}</strong>${postoTag} · <span>${escaparHTML(r.embarcacao)}</span><br>
+              <span style="color:#94a3b8; font-size:0.79rem;">Fecha ${r.diasTotais}d em ${formatarDataBR(r.dataFim)}</span>
+            </div>
+            <span style="font-variant-numeric: tabular-nums; white-space: nowrap; font-size: 0.78rem; color: #cbd5e1;">${prazo}</span>
           </li>`;
         }).join('')}
       </ul>`;
@@ -646,43 +650,46 @@ export function renderizarTabelaFrotaUI({
       if (lista.length === 0) {
         return `<p style="margin:6px 0 0; font-size:0.82rem; color:#94a3b8;">Nenhum tripulante concluindo folga nos próximos dias.</p>`;
       }
-      return `<ul style="margin:8px 0 0; padding-left:16px; font-size:0.83rem; line-height:1.45; color:#e2e8f0;">
+      return `<ul class="radar-lista">
         ${lista.map((t) => {
           const statusFolga = t.diasRestantes < 0
-            ? `folga concluída em ${formatarDataBR(t.dataFim)}`
+            ? `concluída em ${formatarDataBR(t.dataFim)}`
             : t.diasRestantes === 0
-              ? 'conclui folga hoje'
-              : `conclui folga em ${formatarDataBR(t.dataFim)}`;
+              ? 'conclui hoje'
+              : `até ${formatarDataBR(t.dataFim)}`;
           const postoTag = t.posto ? ` (${escaparHTML(t.posto)})` : '';
-          return `<li style="margin-bottom:4px;">
-            <strong>${escaparHTML(t.nome)}</strong>${postoTag}<br>
-            <span style="color:#86efac; font-size:0.79rem;">Apto para rendição · ${statusFolga}</span>
+          return `<li>
+            <div>
+              <strong>${escaparHTML(t.nome)}</strong>${postoTag}<br>
+              <span style="color:#86efac; font-size:0.79rem;">Apto para rendição</span>
+            </div>
+            <span style="font-variant-numeric: tabular-nums; white-space: nowrap; font-size: 0.78rem; color: #cbd5e1;">${statusFolga}</span>
           </li>`;
         }).join('')}
       </ul>`;
     };
 
     radarEl.innerHTML = `
-      <div style="background: rgba(248, 113, 113, 0.08); border: 1px solid rgba(248, 113, 113, 0.35); border-radius: 12px; padding: 12px;">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-          <strong style="color:#fca5a5; font-size:0.88rem;">Rendições Urgentes (7 dias)</strong>
-          <span class="tag" style="background:rgba(248,113,113,0.2); color:#fecaca;">${radar.rendicoes7d.length}</span>
+      <div class="radar-card radar-card-urgente">
+        <div class="radar-card-header">
+          <strong class="radar-card-titulo">Rendições Urgentes (7 dias)</strong>
+          <span class="radar-contador">${radar.rendicoes7d.length}</span>
         </div>
-        ${renderListaRendicao(radar.rendicoes7d, '#fca5a5')}
+        ${renderListaRendicao(radar.rendicoes7d)}
       </div>
 
-      <div style="background: rgba(251, 191, 36, 0.08); border: 1px solid rgba(251, 191, 36, 0.32); border-radius: 12px; padding: 12px;">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-          <strong style="color:#fde68a; font-size:0.88rem;">Planejamento (8 a 15 dias)</strong>
-          <span class="tag" style="background:rgba(251,191,36,0.18); color:#fde68a;">${radar.rendicoes15d.length}</span>
+      <div class="radar-card radar-card-planejamento">
+        <div class="radar-card-header">
+          <strong class="radar-card-titulo">Planejamento (8 a 15 dias)</strong>
+          <span class="radar-contador">${radar.rendicoes15d.length}</span>
         </div>
-        ${renderListaRendicao(radar.rendicoes15d, '#fde68a')}
+        ${renderListaRendicao(radar.rendicoes15d)}
       </div>
 
-      <div style="background: rgba(74, 222, 128, 0.08); border: 1px solid rgba(74, 222, 128, 0.32); border-radius: 12px; padding: 12px;">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-          <strong style="color:#86efac; font-size:0.88rem;">Disponíveis em Terra</strong>
-          <span class="tag" style="background:rgba(74,222,128,0.18); color:#bbf7d0;">${radar.disponiveisTerra.length}</span>
+      <div class="radar-card radar-card-terra">
+        <div class="radar-card-header">
+          <strong class="radar-card-titulo">Disponíveis em Terra</strong>
+          <span class="radar-contador">${radar.disponiveisTerra.length}</span>
         </div>
         ${renderListaTerra(radar.disponiveisTerra)}
       </div>
@@ -739,7 +746,7 @@ export function renderizarTabelaFrotaUI({
     const embarcacao = escaparHTML(item.embarcacao || '—');
 
     const obsHtml = item.tipo === 'Atestado'
-      ? `<span style="color: #93c5fd; font-style: italic; font-size: 0.82rem;">Sigilo médico (LGPD)</span>`
+      ? `<span class="badge-lgpd">Sigilo médico (LGPD)</span>`
       : escaparHTML(item.observacao || '—');
 
     tr.innerHTML = `

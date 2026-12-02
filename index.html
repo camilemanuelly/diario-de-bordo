@@ -292,21 +292,24 @@
     </section>
 
 <section id="secao-frota" class="block" style="display: none; border-color: rgba(56, 189, 248, 0.35);">
-      <div class="history-header" style="flex-wrap: wrap; gap: 10px;">
-        <div>
-          <h2 class="block-title" style="margin: 0;">Visão da Frota (Gestão)</h2>
-          <span id="frota-subtitulo" class="meta" style="font-size: 0.82rem;">
-            Acompanhamento consolidado da tripulação · Dados clínicos protegidos pela LGPD (Art. 11)
-          </span>
-        </div>
-        <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
-          <button type="button" id="btn-copiar-resumo-frota" class="btn-primary" style="padding: 6px 12px; font-size: 0.85rem;">
+      <div class="frota-header">
+        <div class="frota-toolbar">
+          <div>
+            <h2 class="block-title" style="margin: 0;">Visão da Frota (Gestão)</h2>
+            <span id="frota-subtitulo" class="meta" style="font-size: 0.82rem;">
+              Acompanhamento consolidado da tripulação · Dados clínicos protegidos pela LGPD (Art. 11)
+            </span>
+          </div>
+          <button type="button" id="btn-copiar-resumo-frota" class="btn-primary">
             Copiar Resumo da Semana
           </button>
-          <select id="filtro-frota-embarcacao" class="btn-secondary" style="padding: 6px 10px; font-size: 0.85rem;">
+        </div>
+
+        <div class="frota-filtros-grupo">
+          <select id="filtro-frota-embarcacao" class="btn-secondary">
             <option value="">Todas as embarcações</option>
           </select>
-          <select id="filtro-frota-tipo" class="btn-secondary" style="padding: 6px 10px; font-size: 0.85rem;">
+          <select id="filtro-frota-tipo" class="btn-secondary">
             <option value="">Todos os status</option>
             <option value="Embarque">Embarque</option>
             <option value="Porto">Porto</option>
@@ -317,11 +320,11 @@
         </div>
       </div>
 
-      <div id="frota-aviso-offline" style="display: none; color: #fde68a; font-size: 0.84rem; margin-bottom: 10px;">
+      <div id="frota-aviso-offline" class="frota-aviso-offline" style="display: none;">
         Modo offline: a consulta consolidada da frota exige conexão com o servidor.
       </div>
 
-      <div id="radar-rendicoes-frota" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-bottom: 16px;"></div>
+      <div id="radar-rendicoes-frota" class="radar-grid"></div>
 
       <div class="table-wrap">
         <table>

@@ -5,7 +5,7 @@
   --negative: #f87171;
   --warning: #fbbf24;
 
-/* --- Áreas de toque e Safe Area --- */
+  /* --- Áreas de toque e Safe Area --- */
   --touch-min: 48px;
   --touch-compact: 44px;
   --safe-bottom: env(safe-area-inset-bottom, 0px);
@@ -24,6 +24,22 @@
   --badge-conflito-text: #fee2e2;
 
   --surface-card-solid: #0f213d;
+
+  --radar-urgente-bg: #2a121b;
+  --radar-urgente-border: #f87171;
+  --radar-urgente-accent: #fecaca;
+
+  --radar-planejamento-bg: #291d0e;
+  --radar-planejamento-border: #fbbf24;
+  --radar-planejamento-accent: #fde68a;
+
+  --radar-terra-bg: #0c2924;
+  --radar-terra-border: #34d399;
+  --radar-terra-accent: #a7f3d0;
+
+  --badge-lgpd-bg: rgba(148, 163, 184, 0.12);
+  --badge-lgpd-border: rgba(148, 163, 184, 0.32);
+  --badge-lgpd-text: #cbd5e1;
 }
 
 * {
@@ -1222,6 +1238,142 @@ td {
   color: #dcfce7;
 }
 
+.frota-header {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-bottom: 16px;
+}
+
+.frota-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.frota-filtros-grupo {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.frota-aviso-offline {
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--badge-pendente-bg);
+  border: 1px solid var(--badge-pendente-border);
+  color: var(--badge-pendente-text);
+  font-size: 0.84rem;
+  margin-bottom: 14px;
+}
+
+.radar-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.radar-card {
+  border-radius: 12px;
+  padding: 14px 16px;
+  border: 1px solid rgba(120, 170, 230, 0.2);
+  background: var(--surface-card-solid);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.radar-card-urgente {
+  background: var(--radar-urgente-bg);
+  border-color: var(--radar-urgente-border);
+}
+
+.radar-card-planejamento {
+  background: var(--radar-planejamento-bg);
+  border-color: var(--radar-planejamento-border);
+}
+
+.radar-card-terra {
+  background: var(--radar-terra-bg);
+  border-color: var(--radar-terra-border);
+}
+
+.radar-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.radar-card-titulo {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.radar-card-urgente .radar-card-titulo { color: var(--radar-urgente-accent); }
+.radar-card-planejamento .radar-card-titulo { color: var(--radar-planejamento-accent); }
+.radar-card-terra .radar-card-titulo { color: var(--radar-terra-accent); }
+
+.radar-contador {
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  background: rgba(255, 255, 255, 0.1);
+  color: #f8fafc;
+}
+
+.radar-lista {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.82rem;
+  color: #e2e8f0;
+}
+
+.radar-lista li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.radar-lista li:first-child {
+  border-top: none;
+  padding-top: 0;
+}
+
+.badge-lgpd {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--badge-lgpd-bg);
+  border: 1px solid var(--badge-lgpd-border);
+  color: var(--badge-lgpd-text);
+  font-size: 0.75rem;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+}
+
+#secao-frota td[data-label="Início"],
+#secao-frota td[data-label="Fim"],
+#secao-frota td[data-label="Dias"] {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 @media (max-width: 760px) {
   #toast-container {
     top: 14px;
@@ -1498,4 +1650,15 @@ td {
     min-height: var(--touch-compact);
     padding: 8px 14px;
   }
-}
+
+  .frota-toolbar,
+  .frota-filtros-grupo {
+    width: 100%;
+  }
+
+  .frota-toolbar > button,
+  .frota-filtros-grupo > select,
+  .frota-filtros-grupo > button {
+    flex: 1 1 100%;
+    min-height: var(--touch-compact);
+  }
