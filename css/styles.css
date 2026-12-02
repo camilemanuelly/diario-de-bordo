@@ -40,6 +40,42 @@
   --badge-lgpd-bg: rgba(148, 163, 184, 0.12);
   --badge-lgpd-border: rgba(148, 163, 184, 0.32);
   --badge-lgpd-text: #cbd5e1;
+
+/* Admin Org: Governança total (Índigo/Violeta institucional) */
+  --badge-role-admin-bg: rgba(129, 140, 248, 0.16);
+  --badge-role-admin-border: rgba(129, 140, 248, 0.45);
+  --badge-role-admin-text: #c7d2fe;
+
+  /* RH: Gestão de pessoas & LGPD (Ciano/Teal corporativo) */
+  --badge-role-rh-bg: rgba(45, 212, 191, 0.14);
+  --badge-role-rh-border: rgba(45, 212, 191, 0.42);
+  --badge-role-rh-text: #99f6e4;
+
+  /* Comandante: Liderança operacional & Frota (Azul náutico) */
+  --badge-role-cmd-bg: rgba(56, 189, 248, 0.15);
+  --badge-role-cmd-border: rgba(56, 189, 248, 0.42);
+  --badge-role-cmd-text: #bae6fd;
+
+  /* Tripulante: Operação de convés/campo (Ardósia neutra) */
+  --badge-role-trip-bg: rgba(148, 163, 184, 0.14);
+  --badge-role-trip-border: rgba(148, 163, 184, 0.32);
+  --badge-role-trip-text: #cbd5e1;
+
+  /* Status de Conta (Ativo vs Inativo/Convidado) */
+  --status-ativo-bg: rgba(52, 211, 153, 0.14);
+  --status-ativo-border: rgba(52, 211, 153, 0.38);
+  --status-ativo-text: #a7f3d0;
+
+  --status-inativo-bg: rgba(251, 191, 36, 0.12);
+  --status-inativo-border: rgba(251, 191, 36, 0.35);
+  --status-inativo-text: #fde68a;
+
+  /* Trava contra Auto-Rebaixamento (Sessão Atual) */
+  --admin-self-row-bg: rgba(56, 189, 248, 0.06);
+  --admin-self-border: rgba(56, 189, 248, 0.35);
+  --select-locked-bg: #0b172a;
+  --select-locked-border: rgba(148, 163, 184, 0.28);
+  --select-locked-text: #94a3b8;
 }
 
 * {
@@ -1374,6 +1410,217 @@ td {
   white-space: nowrap;
 }
 
+/* --- Frente 3: Identidade do Colaborador & Badges --- */
+.membro-identidade {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.membro-avatar-iniciais {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  color: #bae6fd;
+  font-size: 0.78rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  letter-spacing: 0.03em;
+}
+
+.membro-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.membro-nome-linha {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-weight: 600;
+  color: #f8fafc;
+}
+
+.membro-email {
+  font-size: 0.78rem;
+  color: #94a3b8;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Badges de Papel e Status */
+.badge-role,
+.badge-conta-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.badge-role-admin {
+  background: var(--badge-role-admin-bg);
+  border: 1px solid var(--badge-role-admin-border);
+  color: var(--badge-role-admin-text);
+}
+
+.badge-role-rh {
+  background: var(--badge-role-rh-bg);
+  border: 1px solid var(--badge-role-rh-border);
+  color: var(--badge-role-rh-text);
+}
+
+.badge-role-comandante {
+  background: var(--badge-role-cmd-bg);
+  border: 1px solid var(--badge-role-cmd-border);
+  color: var(--badge-role-cmd-text);
+}
+
+.badge-role-tripulante {
+  background: var(--badge-role-trip-bg);
+  border: 1px solid var(--badge-role-trip-border);
+  color: var(--badge-role-trip-text);
+}
+
+.badge-conta-ativo {
+  background: var(--status-ativo-bg);
+  border: 1px solid var(--status-ativo-border);
+  color: var(--status-ativo-text);
+}
+
+.badge-conta-inativo {
+  background: var(--status-inativo-bg);
+  border: 1px solid var(--status-inativo-border);
+  color: var(--status-inativo-text);
+}
+
+/* --- Trava Visual Contra Auto-Rebaixamento --- */
+.admin-row-current-user {
+  background: var(--admin-self-row-bg) !important;
+  box-shadow: inset 3px 0 0 var(--admin-self-border);
+}
+
+.badge-sessao-atual {
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  color: #7dd3fc;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.controle-papel-protegido {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.select-locked {
+  background: var(--select-locked-bg) !important;
+  border: 1px dashed var(--select-locked-border) !important;
+  color: var(--select-locked-text) !important;
+  cursor: not-allowed;
+  opacity: 0.92;
+}
+
+.nota-protecao-admin {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.72rem;
+  color: #94a3b8;
+}
+
+/* --- Guia Rápido de Papéis no Formulário --- */
+.legenda-papeis-admin {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(15, 33, 61, 0.7);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: #cbd5e1;
+  display: grid;
+  gap: 4px;
+}
+
+.equipe-header {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.equipe-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.equipe-filtros-grupo {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.equipe-busca-input {
+  min-width: 240px;
+  min-height: 38px;
+  padding: 6px 12px;
+  font-size: 0.85rem;
+}
+
+.legenda-papel-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.controle-papel-grupo {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-width: 250px;
+}
+
+.select-papel-membro {
+  padding: 6px 10px;
+  font-size: 0.85rem;
+  width: 100%;
+}
+
+.btn-acao-protegida {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 6px 12px;
+  font-size: 0.8rem;
+  min-width: 96px;
+  border-radius: 8px;
+  background: rgba(148, 163, 184, 0.1);
+  border: 1px dashed rgba(148, 163, 184, 0.32);
+  color: #94a3b8;
+  cursor: not-allowed;
+}
+
 @media (max-width: 760px) {
   #toast-container {
     top: 14px;
@@ -1521,7 +1768,6 @@ td {
   color: #dcfce7;
 }
 
-@media (max-width: 760px) {
   .cal-btn-folga {
     padding: 2px 4px;
     font-size: 0.56rem;
@@ -1662,3 +1908,17 @@ td {
     flex: 1 1 100%;
     min-height: var(--touch-compact);
   }
+
+  .equipe-toolbar,
+  .equipe-filtros-grupo {
+    width: 100%;
+  }
+
+  .equipe-busca-input,
+  .equipe-filtros-grupo > button,
+  .controle-papel-grupo {
+    width: 100%;
+    max-width: 100%;
+    min-height: var(--touch-compact);
+  }
+}
