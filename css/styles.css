@@ -816,6 +816,12 @@ body::before {
   box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.2);
 }
 
+.field input[type="file"] {
+  height: auto;
+  padding: 8px 10px;
+  line-height: 1.4;
+}
+
 .field select option,
 .field select optgroup {
   background: #0d1e35;
@@ -1630,7 +1636,7 @@ td {
   }
 
   body {
-    padding: 20px 14px 132px;
+    padding: 20px 14px 168px;
   }
 
   .block {

@@ -446,7 +446,7 @@ export function renderizarCalendarioUI({
       const btnFolgaDia = document.createElement('button');
       btnFolgaDia.type = 'button';
       btnFolgaDia.className = 'cal-btn-folga';
-      btnFolgaDia.innerText = 'Marcar folga';
+      btnFolgaDia.innerText = '+ Folga';
       btnFolgaDia.addEventListener('click', (ev) => {
         ev.stopPropagation();
         if (typeof onMarcarFolgaDia === 'function') onMarcarFolgaDia(iso);
@@ -633,7 +633,7 @@ export function renderizarTabelaFrotaUI({
       }
       return `<ul class="radar-lista">
         ${lista.map((r) => {
-          const prazo = r.diasRestantes === 0 ? 'vence hoje' : `em ${formatarContagemDias(r.diasRestantes)}`;
+          const prazo = r.diasRestantes === 0 ? 'vence hoje' : formatarContagemDias(r.diasRestantes);
           const postoTag = r.posto ? ` (${escaparHTML(r.posto)})` : '';
           return `<li>
             <div>
