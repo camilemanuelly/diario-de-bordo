@@ -784,6 +784,12 @@ export function alternarPainelEquipeUI(ehAdmin, nomeOrganizacao = '') {
  * @param {string} currentUserId
  * @param {string} [termoBusca]
  */
+/**
+ * Renderiza a tabela de gestão de papéis da equipe com filtro instantâneo.
+ * @param {import('./supabaseClient.js').MembroEquipe[]} membros
+ * @param {string} currentUserId
+ * @param {string} [termoBusca]
+ */
 export function renderizarTabelaEquipeUI(membros, currentUserId, termoBusca = '') {
   const tbody = document.getElementById('tbody-equipe');
   if (!tbody) return;
@@ -804,41 +810,92 @@ export function renderizarTabelaEquipeUI(membros, currentUserId, termoBusca = ''
     return;
   }
 
+  const obterMetaPapel = (papel) => {
+    switch (papel) {
+      case 'admin_org':
+        return { rotulo: 'Admin Org', classe: 'badge-role-admin' };
+      case 'rh':
+        return { rotulo: 'RH / Gestor', classe: 'badge-role-rh' };
+      case 'comandante':
+        return { rotulo: 'Comandante', classe: 'badge-role-comandante' };
+      default:
+        return { rotulo: 'Tripulante', classe: 'badge-role-tripulante' };
+    }
+  };
+
+  const obterIniciais = (nomeBruto) => {
+    const partes = (nomeBruto || '').trim().split(/\s+/).filter(Boolean);
+    if (partes.length === 0) return 'TR';
+    if (partes.length === 1) return partes[0].slice(0, 2).toUpperCase();
+    return `${partes[0][0]}${partes[partes.length - 1][0]}`.toUpperCase();
+  };
+
   tbody.innerHTML = filtrados.map((m) => {
     const ehProprioUsuario = m.user_id === currentUserId;
-    const nome = escaparHTML(m.nome_exibicao || 'Tripulante sem nome');
-    const posto = m.posto ? ` <span class="tag" style="font-size:0.72rem; padding:1px 6px;">${escaparHTML(normalizarCodigoPosto(m.posto))}</span>` : '';
+    const nomeBruto = m.nome_exibicao || 'Tripulante sem nome';
+    const nome = escaparHTML(nomeBruto);
+    const iniciais = escaparHTML(obterIniciais(nomeBruto));
+    const posto = m.posto
+      ? `<span class="tag" style="font-size:0.72rem; padding:1px 6px;">${escaparHTML(normalizarCodigoPosto(m.posto))}</span>`
+      : '';
     const embarcacao = escaparHTML(m.embarcacao || '—');
-    const badgeVoce = ehProprioUsuario ? ` <span class="tag" style="font-size:0.72rem; padding:1px 6px;">Você</span>` : '';
+    const metaPapel = obterMetaPapel(m.papel);
+    const badgePapel = `<span class="badge-role ${metaPapel.classe}">${metaPapel.rotulo}</span>`;
+    const badgeVoce = ehProprioUsuario
+      ? `<span class="badge-sessao-atual">Você (Sessão atual)</span>`
+      : '';
+
+    const avisoProtecao = ehProprioUsuario
+      ? `<span class="nota-protecao-admin">Seu papel de administrador é protegido contra auto-rebaixamento</span>`
+      : '';
+
+    const acaoHtml = ehProprioUsuario
+      ? `<button
+          type="button"
+          class="btn-salvar-papel btn-acao-protegida"
+          data-membro-id="${escaparHTML(m.membro_id)}"
+          disabled
+          title="Por segurança, você não pode alterar seu próprio acesso"
+        >Protegido</button>`
+      : `<button
+          type="button"
+          class="btn-primary btn-salvar-papel"
+          style="padding: 6px 12px; font-size: 0.82rem; min-width: 96px;"
+          data-membro-id="${escaparHTML(m.membro_id)}"
+        >Salvar</button>`;
 
     return `
-      <tr data-membro-id="${escaparHTML(m.membro_id)}">
-        <td data-label="Colaborador"><strong>${nome}</strong>${posto}${badgeVoce}</td>
+      <tr class="${ehProprioUsuario ? 'admin-row-current-user' : ''}" data-membro-id="${escaparHTML(m.membro_id)}">
+        <td data-label="Colaborador">
+          <div class="membro-identidade">
+            <span class="membro-avatar-iniciais" aria-hidden="true">${iniciais}</span>
+            <div class="membro-info">
+              <div class="membro-nome-linha">
+                <span>${nome}</span>
+                ${posto}
+                ${badgeVoce}
+              </div>
+              <div>${badgePapel}</div>
+            </div>
+          </div>
+        </td>
         <td data-label="Embarcação">${embarcacao}</td>
         <td data-label="Papel de Acesso">
-          <select
-            class="select-papel-membro btn-secondary"
-            style="padding: 6px 10px; font-size: 0.85rem; width: 100%; max-width: 240px;"
-            data-membro-id="${escaparHTML(m.membro_id)}"
-            ${ehProprioUsuario ? 'disabled title="Você não pode alterar seu próprio nível de acesso"' : ''}
-          >
-            <option value="tripulante" ${m.papel === 'tripulante' ? 'selected' : ''}>Tripulante (Escala pessoal)</option>
-            <option value="comandante" ${m.papel === 'comandante' ? 'selected' : ''}>Comandante (Visão da Frota)</option>
-            <option value="rh" ${m.papel === 'rh' ? 'selected' : ''}>RH / Gestor (Visão da Frota)</option>
-            <option value="admin_org" ${m.papel === 'admin_org' ? 'selected' : ''}>Admin da Organização</option>
-          </select>
+          <div class="controle-papel-grupo">
+            <select
+              class="select-papel-membro btn-secondary ${ehProprioUsuario ? 'select-locked' : ''}"
+              data-membro-id="${escaparHTML(m.membro_id)}"
+              ${ehProprioUsuario ? 'disabled aria-label="Papel protegido na sessão atual"' : ''}
+            >
+              <option value="tripulante" ${m.papel === 'tripulante' ? 'selected' : ''}>Tripulante (Escala pessoal)</option>
+              <option value="comandante" ${m.papel === 'comandante' ? 'selected' : ''}>Comandante (Visão da Frota)</option>
+              <option value="rh" ${m.papel === 'rh' ? 'selected' : ''}>RH / Gestor (Visão da Frota)</option>
+              <option value="admin_org" ${m.papel === 'admin_org' ? 'selected' : ''}>Admin da Organização</option>
+            </select>
+            ${avisoProtecao}
+          </div>
         </td>
-        <td data-label="Ação">
-          <button
-            type="button"
-            class="btn-primary btn-salvar-papel"
-            style="padding: 6px 12px; font-size: 0.82rem; min-width: 84px;"
-            data-membro-id="${escaparHTML(m.membro_id)}"
-            ${ehProprioUsuario ? 'disabled' : ''}
-          >
-            Salvar
-          </button>
-        </td>
+        <td data-label="Ação">${acaoHtml}</td>
       </tr>
     `;
   }).join('');

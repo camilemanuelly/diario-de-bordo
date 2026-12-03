@@ -346,23 +346,31 @@
       </div>
     </section>
 
-<section id="secao-equipe" class="block" style="display: none; border-color: rgba(167, 139, 250, 0.35);">
-      <div class="history-header" style="flex-wrap: wrap; gap: 10px;">
-        <div>
-          <h2 class="block-title" style="margin: 0;">Equipe e Permissões (Admin)</h2>
-          <span id="equipe-subtitulo" class="meta" style="font-size: 0.82rem;">
-            Gerencie os níveis de acesso dos tripulantes e gestores da organização
-          </span>
+<section id="secao-equipe" class="block" style="display: none; border-color: rgba(129, 140, 248, 0.35);">
+      <div class="equipe-header">
+        <div class="equipe-toolbar">
+          <div>
+            <h2 class="block-title" style="margin: 0;">Equipe e Permissões (Admin)</h2>
+            <span id="equipe-subtitulo" class="meta" style="font-size: 0.82rem;">
+              Gerencie os níveis de acesso dos tripulantes e gestores da organização
+            </span>
+          </div>
+          <div class="equipe-filtros-grupo">
+            <input
+              type="search"
+              id="filtro-equipe-busca"
+              class="btn-secondary equipe-busca-input"
+              placeholder="Buscar por nome, posto ou barco..."
+            >
+            <button type="button" id="btn-atualizar-equipe" class="btn-secondary">Atualizar</button>
+          </div>
         </div>
-        <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
-          <input
-            type="search"
-            id="filtro-equipe-busca"
-            class="btn-secondary"
-            style="padding: 6px 10px; font-size: 0.85rem; min-width: 220px;"
-            placeholder="Buscar por nome, posto ou barco..."
-          >
-          <button type="button" id="btn-atualizar-equipe" class="btn-secondary">Atualizar</button>
+
+        <div class="legenda-papeis-admin" aria-label="Resumo dos níveis de acesso">
+          <span class="legenda-papel-item"><span class="badge-role badge-role-tripulante">Tripulante</span> Escala pessoal</span>
+          <span class="legenda-papel-item"><span class="badge-role badge-role-comandante">Comandante</span> Frota e rendições</span>
+          <span class="legenda-papel-item"><span class="badge-role badge-role-rh">RH / Gestor</span> Frota consolidada (LGPD protegida)</span>
+          <span class="legenda-papel-item"><span class="badge-role badge-role-admin">Admin Org</span> Governança de membros e acessos</span>
         </div>
       </div>
 
@@ -373,7 +381,7 @@
               <th>Colaborador</th>
               <th>Embarcação</th>
               <th>Papel de Acesso</th>
-              <th></th>
+              <th>Ação</th>
             </tr>
           </thead>
           <tbody id="tbody-equipe">

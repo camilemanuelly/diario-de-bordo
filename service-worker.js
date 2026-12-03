@@ -1,4 +1,4 @@
-const CACHE_NAME = 'diario-bordo-shell-v6';
+const CACHE_NAME = 'diario-bordo-shell-v7';
 
 const SUPABASE_SDK_URL = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2';
 

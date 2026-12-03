@@ -818,6 +818,7 @@ body::before {
 
 .field input[type="file"] {
   height: auto;
+  min-height: var(--touch-compact);
   padding: 8px 10px;
   line-height: 1.4;
 }
@@ -1638,6 +1639,10 @@ td {
   body {
     padding: 20px 14px 168px;
   }
+
+  .page {
+   padding-bottom: calc(165px + var(--safe-bottom));
+  } 
 
   .block {
     padding: 18px;
