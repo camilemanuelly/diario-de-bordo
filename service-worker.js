@@ -1,4 +1,4 @@
-const CACHE_NAME = 'diario-bordo-shell-v7';
+const CACHE_NAME = 'diario-bordo-shell-v8';
 
 const SUPABASE_SDK_URL = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2';
 
@@ -24,17 +24,16 @@ const ASSETS_ESTATICOS = [
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then(async (cache) => {
-      await Promise.all(
-        ASSETS_ESTATICOS.map(async (url) => {
-          const req = url.startsWith('http')
-            ? new Request(url, { mode: 'cors', credentials: 'omit' })
-            : url;
-          const resp = await fetch(req);
-          if (resp && resp.ok) {
-            await cache.put(req, resp);
-          }
-        })
-      );
+      for (const url of ASSETS_ESTATICOS) {
+        const req = url.startsWith('http')
+          ? new Request(url, { mode: 'cors', credentials: 'omit' })
+          : new Request(url, { cache: 'reload' });
+        const resp = await fetch(req);
+        if (!resp || !resp.ok) {
+          throw new Error(`Falha ao cachear asset obrigatório: ${url} (${resp?.status})`);
+        }
+        await cache.put(req, resp);
+      }
     })
   );
   self.skipWaiting();

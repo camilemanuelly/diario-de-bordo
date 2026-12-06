@@ -19,16 +19,25 @@ let sincronizacaoEmAndamento = false;
 /** @type {ReturnType<typeof setTimeout> | null} */
 let timerRetry = null;
 
+const CODIGOS_ERRO_NEGOCIO = new Set(['23P01', '23514', '23505', '23503', '42501', '22P02']);
+
 /**
- * Identifica se a falha decorre estritamente de falta de conectividade.
- * Se o erro contiver `code` (SQLSTATE do PostgreSQL), a requisição alcançou
- * o servidor e foi rejeitada por regra de negócio — portanto, NÃO é erro de rede.
+ * Identifica se a falha decorre de conectividade ou erro transitório (429/5xx/JWT).
+ * Apenas SQLSTATEs determinísticos de integridade/regra de negócio retornam false.
  * @param {any} erro
  * @returns {boolean}
  */
 function ehErroDeRede(erro) {
   if (!navigator.onLine) return true;
-  if (erro?.code) return false;
+
+  const codigo = String(erro?.code || '');
+  if (codigo && CODIGOS_ERRO_NEGOCIO.has(codigo)) return false;
+
+  const status = Number(erro?.status || erro?.statusCode || 0);
+  if (status === 429 || status >= 500) return true;
+  if (codigo === 'PGRST301') return true;
+
+  if (codigo) return false;
 
   const msg = String(erro?.message || erro || '').toLowerCase();
   return (
@@ -41,11 +50,29 @@ function ehErroDeRede(erro) {
 }
 
 /**
- * Processa a fila de mutações pendentes em sequência cronológica estrita.
- * Re-consulta o próximo item pendente a cada iteração para respeitar compactações
- * ou substituições de ID ocorridas durante o ciclo, e emite `sync:concluido` ao final.
+ * Processa a fila de mutações pendentes sob exclusão mútua entre abas (Web Locks API).
  */
 export async function processarFilaSincronizacao() {
+  if (!navigator.onLine) return;
+
+  if (typeof navigator !== 'undefined' && 'locks' in navigator && navigator.locks) {
+    return navigator.locks.request(
+      'diario_bordo_sync_lock',
+      { ifAvailable: true },
+      async (lock) => {
+        if (!lock) return;
+        return executarCicloSincronizacao();
+      }
+    );
+  }
+
+  return executarCicloSincronizacao();
+}
+
+/**
+ * Executa o ciclo de drenagem da fila em sequência cronológica estrita.
+ */
+async function executarCicloSincronizacao() {
   if (sincronizacaoEmAndamento) return;
   if (!navigator.onLine) return;
 
@@ -63,16 +90,18 @@ export async function processarFilaSincronizacao() {
   try {
     while (navigator.onLine) {
       const itensPendentes = await obterFilaPendente();
-      if (!itensPendentes.length) {
+      const item = itensPendentes.at(0);
+      if (!item) {
         break;
       }
 
-      const item = itensPendentes[0];
       await marcarStatusFila(item.id, 'processando');
 
       try {
-        await despacharMutacao(item);
-        await removerDaFila(item.id);
+        const jaRemovidoNaTransacao = await despacharMutacao(item);
+        if (!jaRemovidoNaTransacao) {
+          await removerDaFila(item.id);
+        }
         sincronizados++;
       } catch (erro) {
         if (ehErroDeRede(erro)) {
@@ -131,8 +160,11 @@ export function dispararSync() {
 }
 
 /**
- * Encaminha cada mutação para o método correspondente do Supabase
+ * Encaminha cada mutação para o método correspondente do Supabase.
+ * Retorna `true` quando o item já foi removido da sync_queue na mesma transação atômica,
+ * ou `false` quando o loop principal deve chamar `removerDaFila(item.id)`.
  * @param {Record<string, any>} item
+ * @returns {Promise<boolean>}
  */
 async function despacharMutacao(item) {
   const { tabela, operacao, payload } = item;
@@ -156,7 +188,7 @@ async function despacharMutacao(item) {
         throw new Error('Servidor não retornou o registro de escala inserido.');
       }
 
-      await confirmarEscalaSincronizada(tempId, registroServidor);
+      await confirmarEscalaSincronizada(tempId, registroServidor, item.id);
 
       if (typeof window !== 'undefined' && window.dispatchEvent) {
         window.dispatchEvent(
@@ -170,7 +202,7 @@ async function despacharMutacao(item) {
           })
         );
       }
-      return;
+      return true;
     }
 
     if (operacao === 'UPDATE') {
@@ -191,7 +223,7 @@ async function despacharMutacao(item) {
         throw new Error('Servidor não retornou o registro de escala atualizado.');
       }
 
-      await confirmarEscalaSincronizada(idAlvo, registroServidor);
+      await confirmarEscalaSincronizada(idAlvo, registroServidor, item.id);
 
       if (typeof window !== 'undefined' && window.dispatchEvent) {
         window.dispatchEvent(
@@ -205,19 +237,19 @@ async function despacharMutacao(item) {
           })
         );
       }
-      return;
+      return true;
     }
 
     if (operacao === 'DELETE') {
       const id = payload.id;
       if (typeof id === 'string' && id.startsWith('temp_')) {
         await removerEscalaLocal(id);
-        return;
+        return false;
       }
 
       await excluirEscalaPorId(id);
       await removerEscalaLocal(id);
-      return;
+      return false;
     }
   }
 
@@ -227,7 +259,7 @@ async function despacharMutacao(item) {
       throw new Error('Servidor não retornou o perfil atualizado.');
     }
     await salvarPerfilLocal(payload.userId, atualizado);
-    return;
+    return false;
   }
 
   throw new Error(`Operação desconhecida na fila: ${tabela}.${operacao}`);

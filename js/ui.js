@@ -28,7 +28,8 @@ export function escaparHTML(valor) {
 
 export function urlAvatarSegura(url) {
   if (!url || typeof url !== 'string') return null;
-  if (url.startsWith('blob:') || url.startsWith('data:')) return url;
+  if (url.startsWith('blob:')) return url;
+  if (/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(url)) return url;
   try {
     const parsed = new URL(url);
     return parsed.protocol === 'https:' ? parsed.href : null;
@@ -784,12 +785,6 @@ export function alternarPainelEquipeUI(ehAdmin, nomeOrganizacao = '') {
  * @param {string} currentUserId
  * @param {string} [termoBusca]
  */
-/**
- * Renderiza a tabela de gestão de papéis da equipe com filtro instantâneo.
- * @param {import('./supabaseClient.js').MembroEquipe[]} membros
- * @param {string} currentUserId
- * @param {string} [termoBusca]
- */
 export function renderizarTabelaEquipeUI(membros, currentUserId, termoBusca = '') {
   const tbody = document.getElementById('tbody-equipe');
   if (!tbody) return;
@@ -826,8 +821,8 @@ export function renderizarTabelaEquipeUI(membros, currentUserId, termoBusca = ''
   const obterIniciais = (nomeBruto) => {
     const partes = (nomeBruto || '').trim().split(/\s+/).filter(Boolean);
     if (partes.length === 0) return 'TR';
-    if (partes.length === 1) return partes[0].slice(0, 2).toUpperCase();
-    return `${partes[0][0]}${partes[partes.length - 1][0]}`.toUpperCase();
+    if (partes.length === 1) return (partes.at(0)?.slice(0, 2) || 'TR').toUpperCase();
+    return `${partes.at(0)?.at(0) || ''}${partes.at(-1)?.at(0) || ''}`.toUpperCase();
   };
 
   tbody.innerHTML = filtrados.map((m) => {

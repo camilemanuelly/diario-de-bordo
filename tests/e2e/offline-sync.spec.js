@@ -353,3 +353,145 @@ const promessaGetPull = page.waitForResponse(
     expect(filaFinal).toHaveLength(0);
   });
 });
+
+test('Cenário 5: Multi-aba concorrente compartilha Web Lock e envia POST /escalas apenas 1 vez', async ({ browser }) => {
+    const context = await browser.newContext();
+    const estadoServidor = {
+      escalas: /** @type {any[]} */ ([]),
+      proximoId: 500,
+      logRequisicoes: /** @type {string[]} */ ([])
+    };
+
+    await context.route('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2', async (route) => {
+      const stubSdk = `
+        window.supabase = {
+          createClient(url) {
+            const sessaoFake = {
+              access_token: 'token-e2e-fake',
+              user: { id: '${USER_ID}', email: '${USER_EMAIL}' }
+            };
+            function criarQueryBuilder(tabela) {
+              const ctx = { tabela, op: 'SELECT', payload: null, filtros: {} };
+              const builder = {
+                select() { return builder; },
+                eq(col, val) { ctx.filtros[col] = val; return builder; },
+                in() { return builder; },
+                order() { return builder; },
+                insert(rows) { ctx.op = 'INSERT'; ctx.payload = Array.isArray(rows) ? rows.at(0) : rows; return builder; },
+                update(vals) { ctx.op = 'UPDATE'; ctx.payload = vals; return builder; },
+                delete() { return builder; },
+                single() { ctx.single = true; return builder; },
+                maybeSingle() { ctx.single = true; return builder; },
+                then(resolve, reject) {
+                  const metodo = ctx.op === 'SELECT' ? 'GET' : ctx.op === 'INSERT' ? 'POST' : ctx.op === 'UPDATE' ? 'PATCH' : 'DELETE';
+                  const qs = new URLSearchParams(ctx.filtros).toString();
+                  const endpoint = url + '/rest/v1/' + tabela + (qs ? '?' + qs : '');
+                  fetch(endpoint, {
+                    method: metodo,
+                    headers: { 'Content-Type': 'application/json' },
+                    body: ctx.payload ? JSON.stringify(ctx.payload) : undefined
+                  })
+                    .then(async (res) => {
+                      const body = await res.json().catch(() => null);
+                      if (!res.ok) {
+                        resolve({ data: null, error: body || { message: 'Erro HTTP ' + res.status } });
+                        return;
+                      }
+                      const data = ctx.single && Array.isArray(body) ? (body.at(0) ?? null) : body;
+                      resolve({ data, error: null });
+                    })
+                    .catch((err) => reject(err));
+                }
+              };
+              return builder;
+            }
+            return {
+              auth: {
+                async getSession() { return { data: { session: sessaoFake }, error: null }; },
+                onAuthStateChange() { return { data: { subscription: { unsubscribe() {} } } }; },
+                async signOut() { return { error: null }; }
+              },
+              from(tabela) { return criarQueryBuilder(tabela); },
+              storage: { from() { return { upload: async () => ({}), getPublicUrl: () => ({ data: { publicUrl: '' } }) }; } }
+            };
+          }
+        };
+      `;
+      await route.fulfill({ status: 200, contentType: 'application/javascript', body: stubSdk });
+    });
+
+    await context.route('**/rest/v1/perfis**', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify([{
+          id: USER_ID,
+          user_id: USER_ID,
+          nome_exibicao: 'Comandante Teste',
+          posto: 'CFL',
+          embarcacao: 'Empurrador Solimões',
+          empresa: 'Atem',
+          dias_trabalho: 10,
+          dias_folga: 5
+        }])
+      });
+    });
+
+    await context.route('**/rest/v1/membros_organizacao**', async (route) => {
+      await route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+    });
+
+    await context.route('**/rest/v1/vw_escalas_frota**', async (route) => {
+      await route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+    });
+
+    await context.route('**/rest/v1/escalas**', async (route) => {
+      const req = route.request();
+      const method = req.method();
+      estadoServidor.logRequisicoes.push(`${method} /escalas`);
+
+      if (method === 'GET') {
+        await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(estadoServidor.escalas) });
+        return;
+      }
+
+      if (method === 'POST') {
+        const body = req.postDataJSON();
+        const criado = { ...body, id: estadoServidor.proximoId++, user_id: USER_ID };
+        estadoServidor.escalas.push(criado);
+        await route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify([criado]) });
+        return;
+      }
+
+      await route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+    });
+
+    const page1 = await context.newPage();
+    const page2 = await context.newPage();
+
+    await page1.goto('/');
+    await page2.goto('/');
+    await expect(page1.locator('#app-view')).toBeVisible();
+    await expect(page2.locator('#app-view')).toBeVisible();
+
+    await context.setOffline(true);
+
+    await page1.locator('#btn-novo-registro').click();
+    await page1.locator('#tipo-chips .tipo-chip[data-tipo="Embarque"]').click();
+    await page1.locator('#data_inicio').fill('2026-11-20');
+    await page1.locator('#data_fim').fill('2026-11-22');
+    await page1.locator('#btn-salvar').click();
+
+    await context.setOffline(false);
+    await Promise.all([
+      page1.evaluate(() => window.dispatchEvent(new Event('online'))),
+      page2.evaluate(() => window.dispatchEvent(new Event('online')))
+    ]);
+
+    await page1.waitForTimeout(500);
+    const posts = estadoServidor.logRequisicoes.filter((r) => r === 'POST /escalas');
+    expect(posts).toHaveLength(1);
+    expect(estadoServidor.escalas).toHaveLength(1);
+
+    await context.close();
+  });

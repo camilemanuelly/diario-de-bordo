@@ -39,7 +39,15 @@ export function abrirBanco() {
     };
 
     request.onsuccess = (event) => {
-      conexaoDb = /** @type {IDBOpenDBRequest} */ (event.target).result;
+      const db = /** @type {IDBOpenDBRequest} */ (event.target).result;
+      db.onversionchange = () => {
+        db.close();
+        conexaoDb = null;
+      };
+      db.onclose = () => {
+        conexaoDb = null;
+      };
+      conexaoDb = db;
       resolve(conexaoDb);
     };
 
@@ -129,6 +137,82 @@ export async function salvarEscalasLocais(userId, listaEscalas, sincronizado = t
 }
 
 /**
+ * Substitui as escalas sincronizadas de um usuário no IndexedDB,
+ * garantindo atomicamente que registros temp_, com erroNegocio,
+ * sincronizado === false ou presentes na sync_queue nunca sejam apagados.
+ * @param {string} userId
+ * @param {Record<string, any>[]} listaReconciliada
+ * @returns {Promise<boolean>}
+ */
+export async function substituirEscalasUsuarioLocal(userId, listaReconciliada) {
+  if (!userId || !Array.isArray(listaReconciliada)) return false;
+  const db = await abrirBanco();
+
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(['escalas', 'sync_queue'], 'readwrite');
+    const escalasStore = tx.objectStore('escalas');
+    const filaStore = tx.objectStore('sync_queue');
+
+    const idsManter = new Set(listaReconciliada.map((e) => String(e.id)));
+    const reqFila = filaStore.getAll();
+
+    reqFila.onsuccess = () => {
+      const itensFila = reqFila.result || [];
+      /** @type {Set<string>} */
+      const idsNaFila = new Set();
+      for (const item of itensFila) {
+        if (item.tabela !== 'escalas' || !item.payload) continue;
+        if (item.payload.id !== undefined) idsNaFila.add(String(item.payload.id));
+        if (item.payload.editId !== undefined) idsNaFila.add(String(item.payload.editId));
+      }
+
+      const index = escalasStore.index('idx_userId');
+      const cursorReq = index.openCursor(IDBKeyRange.only(userId));
+      /** @type {Set<string>} */
+      const idsProtegidosEmCurso = new Set();
+
+      cursorReq.onsuccess = () => {
+        const cursor = cursorReq.result;
+        if (cursor) {
+          const reg = cursor.value;
+          const idStr = String(reg.id);
+          const protegido =
+            idStr.startsWith('temp_') ||
+            Boolean(reg.erroNegocio) ||
+            reg.sincronizado === false ||
+            idsNaFila.has(idStr);
+
+          if (protegido) {
+            idsProtegidosEmCurso.add(idStr);
+          } else if (!idsManter.has(idStr)) {
+            cursor.delete();
+          }
+          cursor.continue();
+          return;
+        }
+
+        for (const escala of listaReconciliada) {
+          const idStr = String(escala.id);
+          if (idsProtegidosEmCurso.has(idStr) && escala.sincronizado !== false && !escala.erroNegocio) {
+            continue;
+          }
+          escalasStore.put({
+            ...escala,
+            userId,
+            sincronizado: escala.sincronizado ?? true,
+            atualizadoEmLocal: new Date().toISOString()
+          });
+        }
+      };
+    };
+
+    tx.oncomplete = () => resolve(true);
+    tx.onerror = (e) => reject(/** @type {IDBRequest} */ (e.target).error);
+    tx.onabort = (e) => reject(new Error(`Transação abortada: ${/** @type {IDBRequest} */ (e.target).error}`));
+  });
+}
+
+/**
  * @param {string} userId
  * @returns {Promise<Record<string, any>[]>}
  */
@@ -199,7 +283,6 @@ export async function enfileirarMutacao(tabela, operacao, payload) {
     reqTodos.onsuccess = () => {
       const itens = reqTodos.result || [];
 
-      // Procura item compactável (não pode estar 'processando' em voo)
       const existente = chaveAlvo
         ? itens.find(
             (item) =>
@@ -323,7 +406,24 @@ export async function removerMutacoesPorAlvo(tabela, idAlvo) {
 }
 
 /**
- * Retorna os itens pendentes ordenados pelo timestamp
+ * Retorna TODAS as mutações na sync_queue (incluindo itens em backoff ou erro_negocio)
+ * para uso exclusivo da reconciliação Push-then-Pull.
+ * @returns {Promise<Record<string, any>[]>}
+ */
+export async function obterTodasMutacoesFila() {
+  const db = await abrirBanco();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('sync_queue', 'readonly');
+    const store = tx.objectStore('sync_queue');
+    const request = store.index('idx_timestamp').getAll();
+
+    request.onsuccess = () => resolve(request.result || []);
+    request.onerror = (e) => reject(/** @type {IDBRequest} */ (e.target).error);
+  });
+}
+
+/**
+ * Retorna os itens pendentes prontos para envio ordenados pelo timestamp
  * @returns {Promise<Record<string, any>[]>}
  */
 export async function obterFilaPendente() {
@@ -435,10 +535,12 @@ export async function reagendarTentativaFila(id, tentativasAtuais = null) {
 }
 
 /**
+ * Confirma escala sincronizada e remove o item da sync_queue na MESMA transação.
  * @param {string | number} tempId
  * @param {Record<string, any>} escalaServidor
+ * @param {number | null} [queueItemId]
  */
-export async function confirmarEscalaSincronizada(tempId, escalaServidor) {
+export async function confirmarEscalaSincronizada(tempId, escalaServidor, queueItemId = null) {
   if (!tempId || !escalaServidor?.id) return false;
   const idReal = escalaServidor.id;
   const db = await abrirBanco();
@@ -457,8 +559,13 @@ export async function confirmarEscalaSincronizada(tempId, escalaServidor) {
       userId: escalaServidor.user_id || escalaServidor.userId,
       sincronizado: true,
       erroNegocio: false,
+      motivoErroNegocio: null,
       atualizadoEmLocal: new Date().toISOString()
     });
+
+    if (queueItemId !== null) {
+      filaStore.delete(queueItemId);
+    }
 
     if (tempId !== idReal) {
       const cursorReq = filaStore.openCursor();
@@ -466,12 +573,12 @@ export async function confirmarEscalaSincronizada(tempId, escalaServidor) {
         const cursor = cursorReq.result;
         if (!cursor) return;
         const item = cursor.value;
-        let alterado = false;
-        if (item.payload) {
+        if (item.id !== queueItemId && item.payload) {
+          let alterado = false;
           if (item.payload.id === tempId) { item.payload.id = idReal; alterado = true; }
           if (item.payload.editId === tempId) { item.payload.editId = idReal; alterado = true; }
+          if (alterado) cursor.update(item);
         }
-        if (alterado) cursor.update(item);
         cursor.continue();
       };
     }

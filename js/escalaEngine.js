@@ -3,7 +3,7 @@ import { APP_CONFIG, PATENTES_BORDO } from './config.js';
 
 const MS_POR_DIA = 86_400_000;
 const MAX_DIAS_PROJECAO = 365;
-const MAX_DIAS_REGISTRO = 365;
+const MAX_DIAS_REGISTRO = 366;
 const REGEX_DATA_CIVIL = /^(\d{4})-(\d{2})-(\d{2})/;
 
 /**

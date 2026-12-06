@@ -406,3 +406,19 @@ test('calcularRadarFrota classifica rendições (7d e 15d), disponíveis em terr
 
   assert.equal(radar.totalAtestadosAtivos, 1);
 });
+
+test('Registro contínuo de 366 dias em ano bissexto (2028-01-01 a 2028-12-31) não sofre truncamento', () => {
+  const registros = [
+    { id: 1, tipo: 'Embarque', data_inicio: '2028-01-01', data_fim: '2028-12-31' }
+  ];
+
+  assert.equal(calcularDias('2028-01-01', '2028-12-31'), 366);
+
+  const metricas = calcularMetricasFolga(registros, { diasTrab: 10, diasFolg: 5 });
+  assert.equal(metricas.diasTrabalhados, 366);
+  assert.equal(metricas.folgasGeradas, 183);
+
+  const linhaDoTempo = resolverLinhaDoTempoDiaria(registros);
+  assert.equal(linhaDoTempo.has('2028-02-29'), true);
+  assert.equal(linhaDoTempo.has('2028-12-31'), true);
+});

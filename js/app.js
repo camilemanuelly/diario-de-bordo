@@ -73,7 +73,8 @@ import {
   salvarPerfilLocal,
   obterEscalasLocais,
   salvarEscalasLocais,
-  obterFilaPendente,
+  substituirEscalasUsuarioLocal,
+  obterTodasMutacoesFila,
   removerEscalaLocal,
   removerMutacoesPorAlvo,
   resetarStatusProcessando,
@@ -133,11 +134,11 @@ function buscarTrabalhoComLacunaAntesDe(dataInicioFolga) {
     .sort((a, b) => {
       if (a.data_fim !== b.data_fim) return b.data_fim.localeCompare(a.data_fim);
       return String(b.id || '').localeCompare(String(a.id || ''));
-    })[0];
+    })
+    .at(0);
 
   if (!candidato?.id) return null;
 
-  // Garante que não há nenhum outro registro operacional no intervalo entre candidato.data_fim e diaAntesFolga
   const haBloqueioNoMeio = estado.registrosCache.some((r) =>
     String(r.id) !== String(candidato.id) &&
     r.tipo !== 'Atestado' &&
@@ -298,7 +299,7 @@ async function carregarPerfilApp() {
   }
 
   try {
-    const fila = await obterFilaPendente();
+    const fila = await obterTodasMutacoesFila();
     const temUpdatePendente = fila.some(
       (item) => item.tabela === 'perfis' && item.operacao === 'UPDATE'
     );
@@ -355,7 +356,7 @@ async function carregarEscalasApp(opcoes = { renderLocalPrimeiro: true }) {
       }
 
       const escalasServidor = await listarEscalasUsuario();
-      const filaPendente = await obterFilaPendente();
+      const filaPendente = await obterTodasMutacoesFila();
 
       const escalasReconciliadas = reconciliarEscalas({
         escalasServidor,
@@ -364,7 +365,7 @@ async function carregarEscalasApp(opcoes = { renderLocalPrimeiro: true }) {
       });
 
       estado.registrosCache = escalasReconciliadas;
-      await salvarEscalasLocais(userId, escalasReconciliadas);
+      await substituirEscalasUsuarioLocal(userId, escalasReconciliadas);
 
       atualizarBannerOffline({ ativo: false });
       atualizarTelasDeEscala();
@@ -474,7 +475,26 @@ async function carregarFrotaApp() {
   }
 }
 
-async function aplicarSessao(session) {
+/** @type {Promise<void>} */
+let sessaoLockPromise = Promise.resolve();
+/** @type {string | null | undefined} */
+let ultimoUserIdAplicado = undefined;
+
+/**
+ * @param {any} session
+ */
+function aplicarSessao(session) {
+  const proxima = sessaoLockPromise.then(() => aplicarSessaoInterno(session));
+  sessaoLockPromise = proxima.catch(() => {});
+  return proxima;
+}
+
+async function aplicarSessaoInterno(session) {
+  const novoUserId = session?.user?.id || null;
+  if (novoUserId !== null && novoUserId === ultimoUserIdAplicado) {
+    return;
+  }
+  ultimoUserIdAplicado = novoUserId;
   estado.usuarioAtual = session?.user || null;
 
   if (estado.usuarioAtual) {
@@ -586,7 +606,8 @@ async function confirmarTrabalhoAteHoje() {
       .sort((a, b) => {
         if (a.data_fim !== b.data_fim) return b.data_fim.localeCompare(a.data_fim);
         return String(b.id || '').localeCompare(String(a.id || ''));
-      })[0];
+      })
+      .at(0);
 
     if (ultimoOperacional?.id && ultimoOperacional.data_fim < hojeIso) {
       const validacao = validarSobreposicaoLocal(
@@ -722,7 +743,7 @@ function vincularEventos() {
     atualizarModoAuthUI('login');
   });
 
-document.getElementById('filtro-equipe-busca')?.addEventListener('input', () => {
+  document.getElementById('filtro-equipe-busca')?.addEventListener('input', () => {
     atualizarTabelaEquipeComFiltro();
   });
 
@@ -778,7 +799,7 @@ document.getElementById('filtro-equipe-busca')?.addEventListener('input', () => 
       });
     }
   });
-  
+
   document.getElementById('tab-signup')?.addEventListener('click', () => {
     estado.modoAuth = 'signup';
     atualizarModoAuthUI('signup');
@@ -837,7 +858,10 @@ document.getElementById('filtro-equipe-busca')?.addEventListener('input', () => 
       let totalPendencias = await contarPendenciasSync();
 
       if (totalPendencias > 0 && navigator.onLine) {
-        await dispararSync();
+        await Promise.race([
+          dispararSync(),
+          new Promise((resolve) => setTimeout(resolve, 2500))
+        ]);
         totalPendencias = await contarPendenciasSync();
       }
 
@@ -854,9 +878,13 @@ document.getElementById('filtro-equipe-busca')?.addEventListener('input', () => 
         }
       }
 
-      await sairDaConta();
+      // Higienização LGPD local imediata (não bloqueia em rede zumbi)
       await limparBancoLocal();
       limparTodosCachesLocais(userId);
+      await Promise.race([
+        sairDaConta().catch(() => {}),
+        new Promise((resolve) => setTimeout(resolve, 2000))
+      ]);
       await aplicarSessao(null);
       mostrarToast({
         titulo: 'Sessão encerrada',
@@ -910,7 +938,7 @@ document.getElementById('filtro-equipe-busca')?.addEventListener('input', () => 
         dias_folga: /** @type {HTMLInputElement} */ (document.getElementById('input-dias-folga')).value
       });
       const inputFoto = /** @type {HTMLInputElement | null} */ (document.getElementById('input-foto'));
-      const arquivoFoto = inputFoto?.files?.[0] || null;
+      const arquivoFoto = inputFoto?.files?.item(0) || null;
 
       let avatar_url = estado.perfilAtual?.avatar_url || null;
       let fotoIgnoradaOffline = false;
@@ -1157,7 +1185,6 @@ document.getElementById('filtro-equipe-busca')?.addEventListener('input', () => 
       return;
     }
 
-    // Validação prévia no cliente espelhando btree_gist do Postgres
     const validacao = validarSobreposicaoLocal(
       { editId, tipo, data_inicio, data_fim },
       estado.registrosCache
@@ -1298,10 +1325,9 @@ document.getElementById('filtro-equipe-busca')?.addEventListener('input', () => 
         estado.registrosCache = estado.registrosCache.filter(
           (r) => String(r.id) !== String(id)
         );
-
         await removerEscalaLocal(id);
 
-        if (itemAlvo?.erroNegocio) {
+        if (isTemp && itemAlvo?.erroNegocio) {
           await removerMutacoesPorAlvo('escalas', id);
         } else {
           await enfileirarMutacao('escalas', 'DELETE', { id, userId });
@@ -1323,8 +1349,16 @@ document.getElementById('filtro-equipe-busca')?.addEventListener('input', () => 
     if (!estado.usuarioAtual || estado.registrosCache.length === 0) return;
     if (!confirm('Apagar TODOS os seus registros permanentemente?')) return;
 
+    const userId = estado.usuarioAtual.id;
     const executarLimpeza = async () => {
-      await limparEscalasUsuario(estado.usuarioAtual.id);
+      await limparEscalasUsuario(userId);
+      for (const item of estado.registrosCache) {
+        if (item.id !== undefined) {
+          await removerMutacoesPorAlvo('escalas', item.id);
+        }
+      }
+      estado.registrosCache = [];
+      await substituirEscalasUsuarioLocal(userId, []);
       fecharModalRegistroUI((estado.perfilAtual?.embarcacao || '').trim());
       await carregarEscalasApp({ renderLocalPrimeiro: false });
     };
@@ -1340,8 +1374,6 @@ document.getElementById('filtro-equipe-busca')?.addEventListener('input', () => 
     }
   });
 
-  // Push-then-Pull: o syncEngine drena o Push primeiro no evento 'online'
-  // e dispara 'sync:concluido' para o app.js rodar o Pull sem corrida.
   window.addEventListener('sync:concluido', async (evento) => {
     if (!estado.usuarioAtual) return;
     const { interrompidoPorRede } = /** @type {CustomEvent} */ (evento).detail || {};
@@ -1439,47 +1471,6 @@ document.getElementById('filtro-equipe-busca')?.addEventListener('input', () => 
     await carregarFrotaApp();
   });
 }
-
-document.getElementById('btn-atualizar-equipe')?.addEventListener('click', async () => {
-    await carregarEquipeApp();
-  });
-
-  document.getElementById('tbody-equipe')?.addEventListener('click', async (event) => {
-    const target = /** @type {HTMLElement | null} */ (event.target);
-    const btn = /** @type {HTMLButtonElement | null} */ (target?.closest('button.btn-salvar-papel'));
-    if (!btn || btn.disabled) return;
-
-    const membroId = btn.dataset.membroId;
-    const select = /** @type {HTMLSelectElement | null} */ (
-      document.querySelector(`select.select-papel-membro[data-membro-id="${membroId}"]`)
-    );
-    if (!membroId || !select) return;
-
-    const novoPapel = /** @type {'tripulante' | 'comandante' | 'rh' | 'admin_org'} */ (select.value);
-    const textoOriginal = btn.innerText;
-    btn.disabled = true;
-    btn.innerText = 'Salvando...';
-
-    try {
-      await atualizarPapelMembro(membroId, novoPapel);
-      mostrarToast({
-        titulo: 'Permissão atualizada',
-        mensagem: 'O nível de acesso do colaborador foi atualizado com sucesso.',
-        tipo: 'info'
-      });
-      await carregarEquipeApp();
-    } catch (erro) {
-      mostrarToast({
-        titulo: 'Falha ao atualizar acesso',
-        mensagem: traduzirErroSupabase(erro, 'Não foi possível alterar o papel deste colaborador.')
-      });
-    } finally {
-      if (btn.isConnected) {
-        btn.disabled = false;
-        btn.innerText = textoOriginal;
-      }
-    }
-  });
 
 export function registrarServiceWorker() {
   const podeRegistrar =
