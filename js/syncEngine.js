@@ -10,6 +10,7 @@ import {
 } from './indexedDB.js';
 
 import {
+  obterSessaoAtual,
   salvarEscala,
   excluirEscalaPorId,
   atualizarPerfilUsuario
@@ -22,7 +23,27 @@ let timerRetry = null;
 const CODIGOS_ERRO_NEGOCIO = new Set(['23P01', '23514', '23505', '23503', '42501', '22P02']);
 
 /**
- * Identifica se a falha decorre de conectividade ou erro transitório (429/5xx/JWT).
+ * Identifica falha de autenticação/sessão expirada após longo isolamento offline.
+ * @param {any} erro
+ * @returns {boolean}
+ */
+function ehErroDeAutenticacao(erro) {
+  const status = Number(erro?.status || erro?.statusCode || 0);
+  const codigo = String(erro?.code || '');
+  const msg = String(erro?.message || erro || '').toLowerCase();
+
+  return (
+    status === 401 ||
+    codigo === 'PGRST301' ||
+    msg.includes('jwt expired') ||
+    msg.includes('invalid refresh token') ||
+    msg.includes('refresh_token_not_found') ||
+    msg.includes('auth session missing')
+  );
+}
+
+/**
+ * Identifica se a falha decorre de conectividade ou erro transitório (429/5xx).
  * Apenas SQLSTATEs determinísticos de integridade/regra de negócio retornam false.
  * @param {any} erro
  * @returns {boolean}
@@ -35,7 +56,6 @@ function ehErroDeRede(erro) {
 
   const status = Number(erro?.status || erro?.statusCode || 0);
   if (status === 429 || status >= 500) return true;
-  if (codigo === 'PGRST301') return true;
 
   if (codigo) return false;
 
@@ -88,6 +108,15 @@ async function executarCicloSincronizacao() {
   let interrompidoPorRede = false;
 
   try {
+    const sessao = await obterSessaoAtual().catch(() => null);
+    if (!sessao?.access_token) {
+      interrompidoPorRede = true;
+      if (typeof window !== 'undefined' && window.dispatchEvent) {
+        window.dispatchEvent(new CustomEvent('sync:sessao_expirada'));
+      }
+      return;
+    }
+
     while (navigator.onLine) {
       const itensPendentes = await obterFilaPendente();
       const item = itensPendentes.at(0);
@@ -104,7 +133,14 @@ async function executarCicloSincronizacao() {
         }
         sincronizados++;
       } catch (erro) {
-        if (ehErroDeRede(erro)) {
+        if (ehErroDeAutenticacao(erro)) {
+          interrompidoPorRede = true;
+          await marcarStatusFila(item.id, 'pendente');
+          if (typeof window !== 'undefined' && window.dispatchEvent) {
+            window.dispatchEvent(new CustomEvent('sync:sessao_expirada'));
+          }
+          break;
+        } else if (ehErroDeRede(erro)) {
           interrompidoPorRede = true;
           const resBackoff = await reagendarTentativaFila(item.id, item.tentativas);
           const proximaTentativaEm = resBackoff && typeof resBackoff === 'object'

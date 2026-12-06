@@ -1,15 +1,15 @@
 // @ts-check
 import {
-  calcularDias,
   formatarContagemDias,
   formatarDataBR,
   normalizarCodigoPosto,
   normalizarRegraEscala,
   obterHojeISO,
   obterPostoInfo,
-  parseISODateLocal,
   calcularRadarFrota
 } from './escalaEngine.js';
+
+const LIMITE_PAGINACAO_TABELA = 50;
 
 export function escaparHTML(valor) {
   const amp = String.fromCharCode(38, 97, 109, 112, 59);
@@ -17,7 +17,6 @@ export function escaparHTML(valor) {
   const gt = String.fromCharCode(38, 103, 116, 59);
   const quot = String.fromCharCode(38, 113, 117, 111, 116, 59);
   const apos = String.fromCharCode(38, 35, 51, 57, 59);
-
   return String(valor ?? '')
     .split('&').join(amp)
     .split('<').join(lt)
@@ -122,7 +121,6 @@ export function atualizarModoAuthUI(modoAuth) {
   const tabSignup = document.getElementById('tab-signup');
   const submitBtn = document.getElementById('auth-submit');
   const msgEl = document.getElementById('auth-msg');
-
   if (tabLogin) tabLogin.className = isLogin ? 'btn-active-tab' : 'btn-secondary';
   if (tabSignup) tabSignup.className = !isLogin ? 'btn-active-tab' : 'btn-secondary';
   if (submitBtn) submitBtn.innerText = isLogin ? 'Entrar' : 'Criar conta';
@@ -169,7 +167,6 @@ export function renderizarPerfilUI({ perfil, usuario, avatarUrlResolvida = null 
     detalheEl.style.display = 'block';
     const notaTxt = postoInfo.nota ? ` · <em>${escaparHTML(postoInfo.nota)}</em>` : '';
     detalheEl.innerHTML = `${escaparHTML(postoInfo.secao)} (${escaparHTML(postoInfo.foco)})${notaTxt}`;
-
     avatarBox.className = postoInfo.comando ? 'avatar avatar-comando' : 'avatar';
   } else {
     badgeEl.style.display = 'none';
@@ -182,7 +179,7 @@ export function renderizarPerfilUI({ perfil, usuario, avatarUrlResolvida = null 
   } else {
     avatarBox.innerText = postoInfo
       ? postoInfo.sigla
-      : (nome.split(' ').filter(Boolean).slice(0, 2).map((p) => p[0].toUpperCase()).join('') || 'DB');
+      : (nome.split(' ').filter(Boolean).slice(0, 2).map((p) => (p.at(0) || '').toUpperCase()).join('') || 'DB');
   }
 
   /** @type {HTMLInputElement} */ (document.getElementById('input-nome')).value = perfil?.nome_exibicao || '';
@@ -227,13 +224,12 @@ export function renderizarMetricasUI(metricas) {
   document.getElementById('total-trabalhado').innerText = `${metricas.diasTrabalhados}d`;
   document.getElementById('folgas-geradas').innerText = `${metricas.folgasGeradas}d`;
   document.getElementById('folgas-gozadas').innerText = `${metricas.folgasGozadas}d`;
-
   const saldoEl = document.getElementById('saldo-folga');
   saldoEl.innerText = `${metricas.saldo}d`;
   saldoEl.style.color = metricas.saldo < 0 ? 'var(--negative)' : 'var(--positive)';
 }
 
-export function renderizarTabelaEscalasUI(registros) {
+export function renderizarTabelaEscalasUI(registros, limite = LIMITE_PAGINACAO_TABELA) {
   const tbody =
     document.getElementById('lista-escalas') ||
     document.getElementById('corpo-tabela-escalas');
@@ -241,13 +237,18 @@ export function renderizarTabelaEscalasUI(registros) {
   if (!tbody) return;
 
   tbody.innerHTML = '';
+
   if (!Array.isArray(registros) || registros.length === 0) {
     if (semRegistros) semRegistros.style.display = 'block';
     return;
   }
+
   if (semRegistros) semRegistros.style.display = 'none';
 
-  for (const item of registros) {
+  const fatia = registros.slice(0, limite);
+  const fragmento = document.createDocumentFragment();
+
+  for (const item of fatia) {
     const tr = document.createElement('tr');
 
     let badgeStatus = '';
@@ -278,8 +279,26 @@ export function renderizarTabelaEscalasUI(registros) {
         </div>
       </td>
     `;
-    tbody.appendChild(tr);
+    fragmento.appendChild(tr);
   }
+
+  if (registros.length > limite) {
+    const trMais = document.createElement('tr');
+    const restantes = registros.length - limite;
+    trMais.innerHTML = `
+      <td colspan="6" style="text-align: center;">
+        <button type="button" class="btn-secondary btn-mostrar-mais-escalas">
+          Mostrar mais (${restantes} restante${restantes === 1 ? '' : 's'})
+        </button>
+      </td>
+    `;
+    trMais.querySelector('.btn-mostrar-mais-escalas')?.addEventListener('click', () => {
+      renderizarTabelaEscalasUI(registros, limite + LIMITE_PAGINACAO_TABELA);
+    });
+    fragmento.appendChild(trMais);
+  }
+
+  tbody.appendChild(fragmento);
 }
 
 export function renderizarBannerPrevisaoUI({ previsao, regraEscala, hojeTemRegistroReal = false }) {
@@ -398,8 +417,8 @@ export function renderizarCalendarioUI({
     const mStr = String(mes + 1).padStart(2, '0');
     const dStr = String(dia).padStart(2, '0');
     const iso = `${ano}-${mStr}-${dStr}`;
-
     const reg = mapaDias[iso];
+
     const celula = document.createElement('div');
     celula.className = 'cal-day';
     if (iso === hojeIsoRef) celula.classList.add('is-hoje');
@@ -423,8 +442,8 @@ export function renderizarCalendarioUI({
           : (reg.observacao ? `${reg.tipo} · ${reg.observacao}` : reg.tipo);
 
       celula.title = textoCompleto;
-
       const ehTelaEstreita = window.innerWidth <= 760;
+
       if (ehTelaEstreita) {
         subtexto = reg.tipo === 'PrevTrabalho'
           ? 'Prev. Trab.'
@@ -462,6 +481,7 @@ export function renderizarCalendarioUI({
 export function selecionarTipoRegistroUI(tipo) {
   const inputTipo = /** @type {HTMLInputElement | null} */ (document.getElementById('tipo'));
   if (inputTipo) inputTipo.value = tipo;
+
   document.querySelectorAll('#tipo-chips .tipo-chip').forEach((btn) => {
     btn.classList.toggle('active', /** @type {HTMLElement} */ (btn).dataset.tipo === tipo);
   });
@@ -503,12 +523,14 @@ export function abrirModalNovoRegistroUI({
   selecionarTipoRegistroUI(tipoInicial);
   /** @type {HTMLInputElement} */ (document.getElementById('data_inicio')).value = dataInicialISO;
   /** @type {HTMLInputElement} */ (document.getElementById('data_fim')).value = dataInicialISO;
+
   if (typeof onAtualizarModal === 'function') onAtualizarModal();
   document.getElementById('modal-registro').classList.add('is-open');
 }
 
 export function abrirModalEdicaoRegistroUI(item, { onAtualizarModal = null } = {}) {
   if (!item) return;
+
   resetarModalRegistroUI('');
   /** @type {HTMLInputElement} */ (document.getElementById('edit-id')).value = String(item.id);
   selecionarTipoRegistroUI(item.tipo);
@@ -542,6 +564,7 @@ export function fecharModalRegistroUI(embarcacaoPadrao = '') {
 export function resetarModalRegistroUI(embarcacaoPadrao = '') {
   const form = /** @type {HTMLFormElement | null} */ (document.getElementById('escala-form'));
   if (form) form.reset();
+
   /** @type {HTMLInputElement} */ (document.getElementById('edit-id')).value = '';
   selecionarTipoRegistroUI('Porto');
 
@@ -556,9 +579,9 @@ export function resetarModalRegistroUI(embarcacaoPadrao = '') {
   }
 
   atualizarAvisoExtensaoTrabalhoUI({ visivel: false });
-
   document.getElementById('form-titulo').innerText = 'Novo registro';
   document.getElementById('btn-salvar').innerText = 'Salvar registro';
+
   const obsInput = /** @type {HTMLInputElement | null} */ (document.getElementById('observacao'));
   if (obsInput) {
     obsInput.placeholder = embarcacaoPadrao ? `${embarcacaoPadrao} · Barcarena, etc.` : 'Barcarena, comboio, etc.';
@@ -582,19 +605,21 @@ export function alternarPainelFrotaUI(ehGestor, resumoPapel = '') {
 }
 
 /**
- * Renderiza o Radar de Rendições e a tabela consolidada da frota com mascaramento LGPD.
+ * Renderiza o Radar de Rendições e a tabela consolidada da frota com mascaramento LGPD e paginação.
  * @param {{
  *   registros?: Record<string, any>[],
  *   filtroEmbarcacao?: string,
  *   filtroTipo?: string,
- *   offline?: boolean
+ *   offline?: boolean,
+ *   limite?: number
  * }} [params]
  */
 export function renderizarTabelaFrotaUI({
   registros = [],
   filtroEmbarcacao = '',
   filtroTipo = '',
-  offline = false
+  offline = false,
+  limite = LIMITE_PAGINACAO_TABELA
 } = {}) {
   const tbody = document.getElementById('lista-escalas-frota');
   const radarEl = document.getElementById('radar-rendicoes-frota');
@@ -622,7 +647,6 @@ export function renderizarTabelaFrotaUI({
     return true;
   });
 
-  // Renderiza o Radar de Rendições (7d, 15d e Disponíveis em Terra)
   if (radarEl) {
     radarEl.className = 'radar-grid';
     const hojeIso = obterHojeISO();
@@ -696,7 +720,6 @@ export function renderizarTabelaFrotaUI({
       </div>
     `;
 
-    // Vincula o botão "Copiar Resumo da Semana" usando os dados já filtrados
     const btnResumo = document.getElementById('btn-copiar-resumo-frota');
     if (btnResumo) {
       btnResumo.onclick = async () => {
@@ -735,17 +758,20 @@ export function renderizarTabelaFrotaUI({
   }
 
   tbody.innerHTML = '';
+
   if (filtrados.length === 0) {
     tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; color:#94a3b8;">Nenhum registro encontrado para os filtros selecionados.</td></tr>`;
     return;
   }
 
-  for (const item of filtrados) {
+  const fatia = filtrados.slice(0, limite);
+  const fragmento = document.createDocumentFragment();
+
+  for (const item of fatia) {
     const tr = document.createElement('tr');
     const nome = escaparHTML(item.nome_exibicao || 'Tripulante');
     const posto = item.posto ? ` <span class="tag" style="font-size:0.72rem; padding:1px 6px;">${escaparHTML(normalizarCodigoPosto(item.posto))}</span>` : '';
     const embarcacao = escaparHTML(item.embarcacao || '—');
-
     const obsHtml = item.tipo === 'Atestado'
       ? `<span class="badge-lgpd">Sigilo médico (LGPD)</span>`
       : escaparHTML(item.observacao || '—');
@@ -759,8 +785,32 @@ export function renderizarTabelaFrotaUI({
       <td data-label="Dias"><strong>${Number(item.dias_totais) || 0}d</strong></td>
       <td data-label="Observação">${obsHtml}</td>
     `;
-    tbody.appendChild(tr);
+    fragmento.appendChild(tr);
   }
+
+  if (filtrados.length > limite) {
+    const trMais = document.createElement('tr');
+    const restantes = filtrados.length - limite;
+    trMais.innerHTML = `
+      <td colspan="7" style="text-align: center;">
+        <button type="button" class="btn-secondary btn-mostrar-mais-frota">
+          Mostrar mais (${restantes} restante${restantes === 1 ? '' : 's'})
+        </button>
+      </td>
+    `;
+    trMais.querySelector('.btn-mostrar-mais-frota')?.addEventListener('click', () => {
+      renderizarTabelaFrotaUI({
+        registros,
+        filtroEmbarcacao,
+        filtroTipo,
+        offline,
+        limite: limite + LIMITE_PAGINACAO_TABELA
+      });
+    });
+    fragmento.appendChild(trMais);
+  }
+
+  tbody.appendChild(fragmento);
 }
 
 /**
@@ -839,7 +889,6 @@ export function renderizarTabelaEquipeUI(membros, currentUserId, termoBusca = ''
     const badgeVoce = ehProprioUsuario
       ? `<span class="badge-sessao-atual">Você (Sessão atual)</span>`
       : '';
-
     const avisoProtecao = ehProprioUsuario
       ? `<span class="nota-protecao-admin">Seu papel de administrador é protegido contra auto-rebaixamento</span>`
       : '';

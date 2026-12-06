@@ -1,7 +1,5 @@
-const CACHE_NAME = 'diario-bordo-shell-v8';
-
+const CACHE_NAME = 'diario-bordo-shell-v9';
 const SUPABASE_SDK_URL = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2';
-
 const ASSETS_ESTATICOS = [
   './',
   './index.html',
@@ -82,7 +80,6 @@ self.addEventListener('fetch', (event) => {
           return resposta;
         })
         .catch(() => cached);
-
       return cached || redePromise;
     })
   );

@@ -40,13 +40,16 @@ export function abrirBanco() {
 
     request.onsuccess = (event) => {
       const db = /** @type {IDBOpenDBRequest} */ (event.target).result;
+
       db.onversionchange = () => {
         db.close();
         conexaoDb = null;
       };
+
       db.onclose = () => {
         conexaoDb = null;
       };
+
       conexaoDb = db;
       resolve(conexaoDb);
     };
@@ -69,7 +72,6 @@ async function executarTransacao(storeName, modo, operacao) {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(storeName, modo);
     const store = tx.objectStore(storeName);
-
     const request = operacao(store);
 
     tx.oncomplete = () => resolve(request?.result);
@@ -117,7 +119,6 @@ export async function obterPerfilLocal(userId) {
 export async function salvarEscalasLocais(userId, listaEscalas, sincronizado = true) {
   if (!userId || !Array.isArray(listaEscalas)) return false;
   const db = await abrirBanco();
-
   return new Promise((resolve, reject) => {
     const tx = db.transaction('escalas', 'readwrite');
     const store = tx.objectStore('escalas');
@@ -147,15 +148,13 @@ export async function salvarEscalasLocais(userId, listaEscalas, sincronizado = t
 export async function substituirEscalasUsuarioLocal(userId, listaReconciliada) {
   if (!userId || !Array.isArray(listaReconciliada)) return false;
   const db = await abrirBanco();
-
   return new Promise((resolve, reject) => {
     const tx = db.transaction(['escalas', 'sync_queue'], 'readwrite');
     const escalasStore = tx.objectStore('escalas');
     const filaStore = tx.objectStore('sync_queue');
-
     const idsManter = new Set(listaReconciliada.map((e) => String(e.id)));
-    const reqFila = filaStore.getAll();
 
+    const reqFila = filaStore.getAll();
     reqFila.onsuccess = () => {
       const itensFila = reqFila.result || [];
       /** @type {Set<string>} */
@@ -213,13 +212,53 @@ export async function substituirEscalasUsuarioLocal(userId, listaReconciliada) {
 }
 
 /**
+ * Remove atomicamente todas as escalas e todas as mutações da sync_queue de um usuário
+ * dentro de uma única transação readwrite (independentemente do status na fila).
+ * @param {string} userId
+ * @returns {Promise<boolean>}
+ */
+export async function limparDadosUsuarioLocal(userId) {
+  if (!userId) return false;
+  const db = await abrirBanco();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(['escalas', 'sync_queue'], 'readwrite');
+    const escalasStore = tx.objectStore('escalas');
+    const filaStore = tx.objectStore('sync_queue');
+
+    const index = escalasStore.index('idx_userId');
+    const cursorEscalas = index.openCursor(IDBKeyRange.only(userId));
+    cursorEscalas.onsuccess = () => {
+      const cursor = cursorEscalas.result;
+      if (!cursor) return;
+      cursor.delete();
+      cursor.continue();
+    };
+
+    const cursorFila = filaStore.openCursor();
+    cursorFila.onsuccess = () => {
+      const cursor = cursorFila.result;
+      if (!cursor) return;
+      const item = cursor.value;
+      const donoItem = item?.payload?.userId ?? item?.payload?.user_id;
+      if (String(donoItem || '') === String(userId)) {
+        cursor.delete();
+      }
+      cursor.continue();
+    };
+
+    tx.oncomplete = () => resolve(true);
+    tx.onerror = (e) => reject(/** @type {IDBRequest} */ (e.target).error);
+    tx.onabort = (e) => reject(new Error(`Transação abortada: ${/** @type {IDBRequest} */ (e.target).error}`));
+  });
+}
+
+/**
  * @param {string} userId
  * @returns {Promise<Record<string, any>[]>}
  */
 export async function obterEscalasLocais(userId) {
   if (!userId) return [];
   const db = await abrirBanco();
-
   return new Promise((resolve, reject) => {
     const tx = db.transaction('escalas', 'readonly');
     const store = tx.objectStore('escalas');
@@ -282,7 +321,6 @@ export async function enfileirarMutacao(tabela, operacao, payload) {
 
     reqTodos.onsuccess = () => {
       const itens = reqTodos.result || [];
-
       const existente = chaveAlvo
         ? itens.find(
             (item) =>
@@ -356,7 +394,6 @@ export async function enfileirarMutacao(tabela, operacao, payload) {
         tentativas: 0,
         status: 'pendente'
       };
-
       const addReq = store.add(itemFila);
       addReq.onsuccess = () => {
         resultadoId = /** @type {number} */ (addReq.result);
@@ -497,6 +534,7 @@ export async function marcarStatusFila(id, status, erroInfo = null) {
     getReq.onsuccess = () => {
       const item = getReq.result;
       if (!item) return resolve(false);
+
       item.status = status;
       if (erroInfo) {
         item.ultimoErro = String(erroInfo?.message || erroInfo);
@@ -522,8 +560,10 @@ export async function reagendarTentativaFila(id, tentativasAtuais = null) {
     getReq.onsuccess = () => {
       const item = getReq.result;
       if (!item) return resolve(false);
+
       const tentativas = (tentativasAtuais ?? item.tentativas ?? 0) + 1;
       const delay = Math.min(Math.pow(2, tentativas) * 1000, 60_000);
+
       item.tentativas = tentativas;
       item.proximaTentativaEm = Date.now() + delay;
       item.status = 'pendente';
@@ -644,7 +684,6 @@ export async function limparBancoLocal() {
   const db = await abrirBanco();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(['escalas', 'perfis', 'sync_queue'], 'readwrite');
-
     tx.objectStore('escalas').clear();
     tx.objectStore('perfis').clear();
     tx.objectStore('sync_queue').clear();
@@ -653,12 +692,10 @@ export async function limparBancoLocal() {
       console.info('[IndexedDB] Stores de escalas, perfis e sync_queue limpos com sucesso.');
       resolve(true);
     };
-
     tx.onerror = () => {
       console.error('[IndexedDB] Erro ao limpar stores locais:', tx.error);
       reject(tx.error);
     };
-
     tx.onabort = () => reject(new Error(`Transação abortada ao limpar IndexedDB: ${tx.error}`));
   });
 }

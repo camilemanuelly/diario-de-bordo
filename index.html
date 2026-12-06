@@ -1,19 +1,19 @@
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
-  <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.supabase.co; connect-src 'self' https://*.supabase.co wss://*.supabase.co; font-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self';">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#061225">
-  <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <link rel="icon" type="image/png" href="icon-192.png">
-  <link rel="apple-touch-icon" href="icon-192.png">
-  <link rel="manifest" href="manifest.json">
-  <link rel="stylesheet" href="css/styles.css">
-  <title>Diário de Bordo</title>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.supabase.co; connect-src 'self' https://*.supabase.co wss://*.supabase.co; font-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self';">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#061225">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="manifest" href="manifest.json">
+<link rel="stylesheet" href="css/styles.css">
+<title>Diário de Bordo</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
 <body>
 
@@ -22,6 +22,18 @@
 <div class="page">
   <div id="offline-banner" class="offline-banner" role="status" aria-live="polite">
     <span id="offline-banner-texto"></span>
+  </div>
+
+  <div id="conflito-sync-banner" class="aviso-folga-pendente" role="alert" style="display: none;">
+    <div class="aviso-folga-conteudo">
+      <div>
+        <strong class="aviso-folga-titulo" id="conflito-sync-titulo">Conflito de sincronização pendente</strong>
+        <span id="conflito-sync-texto" class="aviso-folga-texto"></span>
+      </div>
+      <div class="aviso-folga-acoes">
+        <button type="button" id="btn-resolver-conflito-topo" class="btn-danger">Resolver conflito agora</button>
+      </div>
+    </div>
   </div>
 
   <section id="auth-view" class="auth-box">
@@ -291,7 +303,7 @@
       </div>
     </section>
 
-<section id="secao-frota" class="block" style="display: none; border-color: rgba(56, 189, 248, 0.35);">
+    <section id="secao-frota" class="block" style="display: none; border-color: rgba(56, 189, 248, 0.35);">
       <div class="frota-header">
         <div class="frota-toolbar">
           <div>
@@ -346,7 +358,7 @@
       </div>
     </section>
 
-<section id="secao-equipe" class="block" style="display: none; border-color: rgba(129, 140, 248, 0.35);">
+    <section id="secao-equipe" class="block" style="display: none; border-color: rgba(129, 140, 248, 0.35);">
       <div class="equipe-header">
         <div class="equipe-toolbar">
           <div>
@@ -390,7 +402,7 @@
         </table>
       </div>
     </section>
-    
+
     <button type="button" id="btn-novo-registro" class="fab-add">
       <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <line x1="12" y1="5" x2="12" y2="19"/>
@@ -406,7 +418,7 @@
           <button type="button" id="btn-fechar-modal" class="modal-close" aria-label="Fechar">✕</button>
         </div>
 
-<form id="escala-form">
+        <form id="escala-form">
           <input type="hidden" id="edit-id">
           <input type="hidden" id="tipo" value="Porto">
 
@@ -473,5 +485,6 @@
 </div>
 
 <script type="module" src="./js/app.js"></script>
+
 </body>
 </html>

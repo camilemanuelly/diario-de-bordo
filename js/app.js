@@ -74,6 +74,7 @@ import {
   obterEscalasLocais,
   salvarEscalasLocais,
   substituirEscalasUsuarioLocal,
+  limparDadosUsuarioLocal,
   obterTodasMutacoesFila,
   removerEscalaLocal,
   removerMutacoesPorAlvo,
@@ -104,6 +105,8 @@ const estado = {
   avisoFolgaDispensadoData: lerFlagStorage(APP_CONFIG.storageKeys.avisoFolgaDispensado),
   continuaTrabalhandoConfirmadoHoje: lerFlagStorage(APP_CONFIG.storageKeys.continuaTrabalhandoHoje)
 };
+
+let avisoSessaoExpiradaExibido = false;
 
 function obterRegraAtiva() {
   const inputTrab = /** @type {HTMLInputElement | null} */ (document.getElementById('input-dias-trabalho'));
@@ -180,12 +183,27 @@ function sincronizarConsentimentoExtensaoModal() {
   });
 }
 
+function atualizarBannerConflitos() {
+  const banner = document.getElementById('conflito-sync-banner');
+  const texto = document.getElementById('conflito-sync-texto');
+  if (!banner || !texto) return;
+
+  const conflitos = estado.registrosCache.filter((r) => Boolean(r.erroNegocio));
+  if (conflitos.length > 0 && estado.usuarioAtual) {
+    texto.textContent = `${conflitos.length} lançamento(s) recusado(s) pelo servidor por sobreposição de datas e aguardando ajuste.`;
+    banner.style.display = 'block';
+  } else {
+    banner.style.display = 'none';
+  }
+}
+
 function atualizarTelasDeEscala() {
   const userId = estado.usuarioAtual?.id || null;
   const regraEscala = obterRegraAtiva();
   const metricas = calcularMetricasFolga(estado.registrosCache, regraEscala);
   renderizarMetricasUI(metricas);
   renderizarTabelaEscalasUI(estado.registrosCache);
+  atualizarBannerConflitos();
 
   const hojeIso = obterHojeISO();
   const avisoVistoHoje = lerAvisoFolgaVistoHoje(userId);
@@ -498,6 +516,7 @@ async function aplicarSessaoInterno(session) {
   estado.usuarioAtual = session?.user || null;
 
   if (estado.usuarioAtual) {
+    avisoSessaoExpiradaExibido = false;
     const userId = estado.usuarioAtual.id;
     estado.avisoFolgaDispensadoData = lerAvisoFolgaVistoHoje(userId);
     estado.continuaTrabalhandoConfirmadoHoje = lerContinuaTrabalhandoHoje(userId);
@@ -534,6 +553,7 @@ async function aplicarSessaoInterno(session) {
     estado.equipeOrganizacaoCache = [];
     alternarPainelFrotaUI(false);
     alternarPainelEquipeUI(false);
+    atualizarBannerConflitos();
     estado.avisoFolgaDispensadoData = null;
     estado.continuaTrabalhandoConfirmadoHoje = null;
     atualizarBannerOffline({ ativo: false });
@@ -713,6 +733,15 @@ async function confirmarTrabalhoAteHoje() {
 }
 
 function vincularEventos() {
+  document.getElementById('btn-resolver-conflito-topo')?.addEventListener('click', () => {
+    const primeiroConflito = estado.registrosCache.find((r) => Boolean(r.erroNegocio));
+    if (primeiroConflito) {
+      abrirModalEdicaoRegistroUI(primeiroConflito, {
+        onAtualizarModal: sincronizarConsentimentoExtensaoModal
+      });
+    }
+  });
+
   document.getElementById('forecast-banner')?.addEventListener('click', async (event) => {
     const target = /** @type {HTMLElement | null} */ (event.target);
     const btn = /** @type {HTMLButtonElement | null} */ (target?.closest('#btn-confirmar-trabalho-hoje'));
@@ -878,7 +907,6 @@ function vincularEventos() {
         }
       }
 
-      // Higienização LGPD local imediata (não bloqueia em rede zumbi)
       await limparBancoLocal();
       limparTodosCachesLocais(userId);
       await Promise.race([
@@ -1040,6 +1068,9 @@ function vincularEventos() {
       const swRegs = 'serviceWorker' in navigator
         ? await navigator.serviceWorker.getRegistrations()
         : [];
+      const armazenamentoPersistente = navigator.storage?.persisted
+        ? await navigator.storage.persisted().catch(() => false)
+        : false;
 
       const diagnostico = {
         app: 'Diário de Bordo',
@@ -1050,6 +1081,7 @@ function vincularEventos() {
         pendenciasSync: pendencias,
         perfilGestor: estado.vinculosGestao.length > 0,
         serviceWorkerAtivo: swRegs.some((r) => Boolean(r.active)),
+        armazenamentoPersistente,
         permissaoNotificacao: 'Notification' in window ? Notification.permission : 'indisponivel',
         navegador: navigator.userAgent
       };
@@ -1347,20 +1379,30 @@ function vincularEventos() {
 
   document.getElementById('btn-limpar-tudo')?.addEventListener('click', async () => {
     if (!estado.usuarioAtual || estado.registrosCache.length === 0) return;
+    if (!navigator.onLine) {
+      mostrarToast({
+        titulo: 'Sem conexão com o servidor',
+        mensagem: 'Conecte-se à internet para apagar todos os registros no servidor e no aparelho com segurança.'
+      });
+      return;
+    }
     if (!confirm('Apagar TODOS os seus registros permanentemente?')) return;
 
     const userId = estado.usuarioAtual.id;
     const executarLimpeza = async () => {
-      await limparEscalasUsuario(userId);
-      for (const item of estado.registrosCache) {
-        if (item.id !== undefined) {
-          await removerMutacoesPorAlvo('escalas', item.id);
-        }
+      const tarefa = async () => {
+        await limparEscalasUsuario(userId);
+        await limparDadosUsuarioLocal(userId);
+        estado.registrosCache = [];
+        fecharModalRegistroUI((estado.perfilAtual?.embarcacao || '').trim());
+        await carregarEscalasApp({ renderLocalPrimeiro: false });
+      };
+
+      if (typeof navigator !== 'undefined' && 'locks' in navigator && navigator.locks) {
+        await navigator.locks.request('diario_bordo_sync_lock', tarefa);
+      } else {
+        await tarefa();
       }
-      estado.registrosCache = [];
-      await substituirEscalasUsuarioLocal(userId, []);
-      fecharModalRegistroUI((estado.perfilAtual?.embarcacao || '').trim());
-      await carregarEscalasApp({ renderLocalPrimeiro: false });
     };
 
     try {
@@ -1382,6 +1424,15 @@ function vincularEventos() {
     await carregarPerfilApp();
     await carregarEscalasApp({ renderLocalPrimeiro: false });
     await carregarFrotaApp();
+  });
+
+  window.addEventListener('sync:sessao_expirada', () => {
+    if (avisoSessaoExpiradaExibido) return;
+    avisoSessaoExpiradaExibido = true;
+    mostrarToast({
+      titulo: 'Sessão expirada',
+      mensagem: 'Seus registros feitos offline continuam salvos com segurança no aparelho. Faça login novamente para sincronizar com o servidor.'
+    });
   });
 
   window.addEventListener('offline', () => {
@@ -1496,6 +1547,10 @@ export function registrarServiceWorker() {
 }
 
 async function iniciarApp() {
+  if (typeof navigator !== 'undefined' && navigator.storage?.persist) {
+    navigator.storage.persist().catch(() => {});
+  }
+
   registrarServiceWorker();
   vincularEventos();
   inicializarSyncEngine();

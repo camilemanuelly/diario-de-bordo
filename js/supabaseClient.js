@@ -1,3 +1,4 @@
+// @ts-check
 import { APP_CONFIG } from './config.js';
 
 let clientInstance = null;
@@ -172,6 +173,7 @@ export async function prepararImagemAvatar(arquivo) {
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, largura);
   canvas.height = Math.max(1, altura);
+
   const ctx = canvas.getContext('2d');
   ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
   if (typeof bitmap.close === 'function') bitmap.close();
@@ -202,12 +204,12 @@ export function normalizarCaminhoAvatar(valor) {
   if (!valor || typeof valor !== 'string') return null;
 
   if (!valor.startsWith('http://') && !valor.startsWith('https://')) {
-    return valor.split('?')[0].replace(/^\/+/, '');
+    return (valor.split('?').at(0) || '').replace(/^\/+/, '');
   }
 
   const match = valor.match(/\/avatars\/(.+)$/);
-  if (match && match[1]) {
-    return match[1].split('?')[0];
+  if (match && match.at(1)) {
+    return match.at(1)?.split('?').at(0) || null;
   }
 
   return valor;
@@ -257,29 +259,33 @@ export async function uploadAvatarUsuario(userId, arquivo) {
     });
 
   if (uploadError) throw uploadError;
-
   return caminhoArquivo;
 }
 
 export async function listarEscalasFrota() {
   const sb = obterClienteSupabase();
+  const limiteInicio = new Date(Date.now() - 180 * 86_400_000).toISOString().slice(0, 10);
+
   const { data, error } = await sb
     .from('vw_escalas_frota')
     .select('*')
-    .order('data_inicio', { ascending: false });
+    .gte('data_fim', limiteInicio)
+    .order('data_inicio', { ascending: false })
+    .limit(500);
 
   if (error) throw error;
   return data || [];
 }
 
 /**
- * Retorna os vínculos de gestão ('comandante' ou 'rh') do usuário logado.
+ * Retorna os vínculos de gestão ('comandante', 'rh' ou 'admin_org') do usuário logado.
  * Retorna array vazio se o usuário for apenas tripulante comum.
  * @param {string} userId
  */
 export async function obterVinculosGestaoUsuario(userId) {
   if (!userId) return [];
   const sb = obterClienteSupabase();
+
   const { data, error } = await sb
     .from('membros_organizacao')
     .select('id, organizacao_id, papel, embarcacao, organizacoes(nome)')
@@ -290,6 +296,7 @@ export async function obterVinculosGestaoUsuario(userId) {
     console.warn('[Gestão] Falha ao consultar vínculos de gestão:', error);
     return [];
   }
+
   return data || [];
 }
 
@@ -314,6 +321,7 @@ export async function salvarEscala({ editId, payload, userId }) {
       .eq('id', editId)
       .select()
       .maybeSingle();
+
     if (error) throw error;
     return data;
   }
