@@ -317,7 +317,7 @@ export function resolverLinhaDoTempoDiaria(registros = []) {
  * @returns {ResultadoValidacaoSobreposicao}
  */
 export function validarSobreposicaoLocal(candidato, registrosExistentes = []) {
-  if (!candidato || candidato.tipo === 'Atestado') {
+  if (!candidato) {
     return { valido: true, conflitoCom: null, mensagem: null };
   }
 
@@ -331,6 +331,10 @@ export function validarSobreposicaoLocal(candidato, registrosExistentes = []) {
       conflitoCom: null,
       mensagem: 'A data final deve ser igual ou posterior à data inicial.'
     };
+  }
+
+  if (candidato.tipo === 'Atestado') {
+    return { valido: true, conflitoCom: null, mensagem: null };
   }
 
   for (const reg of registrosExistentes) {
@@ -441,16 +445,20 @@ export function gerarMapaCalendarioEPrevisao({
   let previsaoFimFolga = null;
   /** @type {string | null} */
   let retornoAoTrabalho = null;
-  let cicloAtualTemAtestado = false;
+  /** @type {'Embarque' | 'Porto' | 'Folga' | null} */
+  let tipoUltimo = null;
 
   if (ultimaDataReal) {
-    let tipoUltimo = linhaDoTempo.get(ultimaDataReal)?.estadoOperacionalBase || null;
+    tipoUltimo = linhaDoTempo.get(ultimaDataReal)?.estadoOperacionalBase || null;
 
     if (!tipoUltimo) {
+      const primeiraDataReal = datasReais[0];
       const cursorBusca = parseISODateLocal(ultimaDataReal);
-      for (let i = 0; i < 365; i++) {
+      for (let i = 0; i < 3660; i++) {
         cursorBusca.setUTCDate(cursorBusca.getUTCDate() - 1);
-        const tipoBusca = linhaDoTempo.get(formatISODateLocal(cursorBusca))?.estadoOperacionalBase || null;
+        const isoBusca = formatISODateLocal(cursorBusca);
+        if (primeiraDataReal && isoBusca < primeiraDataReal) break;
+        const tipoBusca = linhaDoTempo.get(isoBusca)?.estadoOperacionalBase || null;
         if (tipoBusca) {
           tipoUltimo = tipoBusca;
           break;
@@ -519,7 +527,6 @@ export function gerarMapaCalendarioEPrevisao({
         const iso = formatISODateLocal(cursor);
         const dia = linhaDoTempo.get(iso);
         if (dia?.congelaCiclo) {
-          cicloAtualTemAtestado = true;
           cursor.setUTCDate(cursor.getUTCDate() - 1);
           continue;
         }
@@ -528,27 +535,6 @@ export function gerarMapaCalendarioEPrevisao({
           cursor.setUTCDate(cursor.getUTCDate() - 1);
         } else {
           break;
-        }
-      }
-
-      const ultimoRegistro = [...ordenados].reverse().find((r) => r.tipo === 'Embarque' || r.tipo === 'Porto');
-      if (ultimoRegistro && ultimoRegistro.tipo === 'Embarque') {
-        const inicioEmb = parseISODateLocal(ultimoRegistro.data_inicio);
-        const fimOuUltima = parseISODateLocal(
-          ultimoRegistro.data_fim > ultimaDataReal ? ultimoRegistro.data_fim : ultimaDataReal
-        );
-        let diasDesdeEmbarque = 0;
-        const cEmb = new Date(inicioEmb.getTime());
-        while (cEmb.getTime() <= fimOuUltima.getTime()) {
-          const isoEmb = formatISODateLocal(cEmb);
-          const diaEmb = linhaDoTempo.get(isoEmb);
-          if (!diaEmb?.congelaCiclo) {
-            diasDesdeEmbarque++;
-          }
-          cEmb.setUTCDate(cEmb.getUTCDate() + 1);
-        }
-        if (diasDesdeEmbarque > 0) {
-          diasOperacaoJaCumpridos = Math.min(diasOperacaoJaCumpridos, diasDesdeEmbarque);
         }
       }
 
@@ -586,16 +572,16 @@ export function gerarMapaCalendarioEPrevisao({
     }
   }
 
-  const tipoOperacionalRef = ultimaDataReal
-    ? (linhaDoTempo.get(ultimaDataReal)?.estadoOperacionalBase || 'Embarque')
-    : 'Embarque';
+  const tipoOperacionalRef = tipoUltimo || 'Embarque';
 
   const diaHoje = linhaDoTempo.get(hojeIso);
-  const hojeTemTrabalhoReal = Boolean(diaHoje?.contaComoTrabalho);
+  const temDiasReaisFuturos = Boolean(ultimaDataReal && ultimaDataReal > hojeIso);
 
   const assumindoTrabalhoAteHoje =
-    (continuaTrabalhandoHoje === hojeIso || (hojeTemTrabalhoReal && !cicloAtualTemAtestado)) &&
+    continuaTrabalhandoHoje === hojeIso &&
+    !temDiasReaisFuturos &&
     !diaHoje?.contaComoFolga &&
+    !diaHoje?.congelaCiclo &&
     diaHoje?.estadoOperacionalBase !== 'Folga';
 
   if (assumindoTrabalhoAteHoje && tipoOperacionalRef !== 'Folga') {
@@ -603,7 +589,8 @@ export function gerarMapaCalendarioEPrevisao({
     if (ultimaDataReal) cursorTrab.setUTCDate(cursorTrab.getUTCDate() + 1);
     const hojeDate = parseISODateLocal(hojeIso);
 
-    while (cursorTrab.getTime() <= hojeDate.getTime()) {
+    let guardaTrab = 0;
+    while (cursorTrab.getTime() <= hojeDate.getTime() && guardaTrab < MAX_DIAS_PROJECAO) {
       const isoT = formatISODateLocal(cursorTrab);
       const diaT = linhaDoTempo.get(isoT);
       const temFolgaNoDia = diaT?.estadoOperacionalBase === 'Folga';
@@ -614,6 +601,7 @@ export function gerarMapaCalendarioEPrevisao({
         }
       }
       cursorTrab.setUTCDate(cursorTrab.getUTCDate() + 1);
+      guardaTrab++;
     }
 
     const amanhaDate = parseISODateLocal(hojeIso);
@@ -696,46 +684,125 @@ export function calcularRadarFrota(registros = [], hojeIso = obterHojeISO()) {
   const disponiveisTerra = [];
   const atestadosAtivosIds = new Set();
 
-  for (const item of registros) {
-    if (!item?.data_inicio || !item?.data_fim) continue;
-    const ativoHoje = item.data_inicio <= hojeIso && item.data_fim >= hojeIso;
-    const fimDate = parseISODateLocal(item.data_fim);
+  /**
+   * @type {Map<string, {
+   *   temAtestadoAtivo: boolean,
+   *   emOperacaoHoje: boolean,
+   *   operacaoAtiva: { nome: string, posto: string, embarcacao: string, tipo: string, dataInicio: string, dataFim: string, diasRestantes: number, diasTotais: number } | null,
+   *   ultimaOperacaoInicio: string | null,
+   *   ultimaFolgaElegivel: { nome: string, posto: string, embarcacao: string, dataInicio: string, dataFim: string, diasRestantes: number } | null
+   * }>}
+   */
+  const porUsuario = new Map();
 
-    const diasRestantes = Math.round((fimDate.getTime() - hojeDate.getTime()) / MS_POR_DIA);
+  for (const item of registros) {
+    if (!item?.data_inicio || !item?.data_fim || item.data_fim < item.data_inicio) continue;
+
     const nome = item.nome_exibicao || 'Tripulante';
+    const chaveUsuario = String(item.user_id || item.userId || nome);
     const posto = normalizarCodigoPosto(item.posto);
     const embarcacao = (item.embarcacao || '').trim() || 'Embarcação não informada';
+    const jaIniciou = item.data_inicio <= hojeIso;
+    const ativoHoje = jaIniciou && item.data_fim >= hojeIso;
+    const fimDate = parseISODateLocal(item.data_fim);
+    const diasRestantes = Math.round((fimDate.getTime() - hojeDate.getTime()) / MS_POR_DIA);
 
-    if (item.tipo === 'Atestado' && ativoHoje) {
-      atestadosAtivosIds.add(item.user_id || nome);
+    let estadoUsuario = porUsuario.get(chaveUsuario);
+    if (!estadoUsuario) {
+      estadoUsuario = {
+        temAtestadoAtivo: false,
+        emOperacaoHoje: false,
+        operacaoAtiva: null,
+        ultimaOperacaoInicio: null,
+        ultimaFolgaElegivel: null
+      };
+      porUsuario.set(chaveUsuario, estadoUsuario);
+    }
+
+    if (item.tipo === 'Atestado') {
+      if (ativoHoje) {
+        estadoUsuario.temAtestadoAtivo = true;
+        atestadosAtivosIds.add(chaveUsuario);
+      }
       continue;
     }
 
-    if ((item.tipo === 'Embarque' || item.tipo === 'Porto') && diasRestantes >= 0 && diasRestantes <= 15) {
-      const entrada = {
-        nome,
-        posto,
-        embarcacao,
-        tipo: item.tipo,
-        dataFim: item.data_fim,
-        diasRestantes,
-        diasTotais: Number(item.dias_totais) || calcularDias(item.data_inicio, item.data_fim)
-      };
-      if (diasRestantes <= 7) {
-        rendicoes7d.push(entrada);
-      } else {
-        rendicoes15d.push(entrada);
+    if (!jaIniciou) {
+      continue;
+    }
+
+    if (item.tipo === 'Embarque' || item.tipo === 'Porto') {
+      if (!estadoUsuario.ultimaOperacaoInicio || item.data_inicio > estadoUsuario.ultimaOperacaoInicio) {
+        estadoUsuario.ultimaOperacaoInicio = item.data_inicio;
       }
+
+      if (ativoHoje) {
+        estadoUsuario.emOperacaoHoje = true;
+        if (diasRestantes >= 0 && diasRestantes <= 15) {
+          const candidata = {
+            nome,
+            posto,
+            embarcacao,
+            tipo: item.tipo,
+            dataInicio: item.data_inicio,
+            dataFim: item.data_fim,
+            diasRestantes,
+            diasTotais: Number(item.dias_totais) || calcularDias(item.data_inicio, item.data_fim)
+          };
+          if (!estadoUsuario.operacaoAtiva || candidata.dataFim > estadoUsuario.operacaoAtiva.dataFim) {
+            estadoUsuario.operacaoAtiva = candidata;
+          }
+        }
+      }
+      continue;
     }
 
     if (item.tipo === 'Folga' && diasRestantes >= -2 && diasRestantes <= 7) {
-      disponiveisTerra.push({
+      const candidata = {
         nome,
         posto,
         embarcacao,
+        dataInicio: item.data_inicio,
         dataFim: item.data_fim,
         diasRestantes
-      });
+      };
+      if (
+        !estadoUsuario.ultimaFolgaElegivel ||
+        candidata.dataFim > estadoUsuario.ultimaFolgaElegivel.dataFim ||
+        (candidata.dataFim === estadoUsuario.ultimaFolgaElegivel.dataFim &&
+          candidata.dataInicio > estadoUsuario.ultimaFolgaElegivel.dataInicio)
+      ) {
+        estadoUsuario.ultimaFolgaElegivel = candidata;
+      }
+    }
+  }
+
+  for (const usuario of porUsuario.values()) {
+    if (usuario.temAtestadoAtivo) {
+      continue;
+    }
+
+    if (usuario.emOperacaoHoje) {
+      if (usuario.operacaoAtiva) {
+        const { nome, posto, embarcacao, tipo, dataFim, diasRestantes, diasTotais } = usuario.operacaoAtiva;
+        const entrada = { nome, posto, embarcacao, tipo, dataFim, diasRestantes, diasTotais };
+        if (diasRestantes <= 7) {
+          rendicoes7d.push(entrada);
+        } else {
+          rendicoes15d.push(entrada);
+        }
+      }
+      continue;
+    }
+
+    if (usuario.ultimaFolgaElegivel) {
+      const folgaJaSuperadaPorOperacao = Boolean(
+        usuario.ultimaOperacaoInicio && usuario.ultimaOperacaoInicio > usuario.ultimaFolgaElegivel.dataFim
+      );
+      if (!folgaJaSuperadaPorOperacao) {
+        const { nome, posto, embarcacao, dataFim, diasRestantes } = usuario.ultimaFolgaElegivel;
+        disponiveisTerra.push({ nome, posto, embarcacao, dataFim, diasRestantes });
+      }
     }
   }
 
