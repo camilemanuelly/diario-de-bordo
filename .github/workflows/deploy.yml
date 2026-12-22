@@ -59,10 +59,17 @@ jobs:
       - name: Baixar código
         uses: actions/checkout@v4
 
+      - name: Montar diretório dist apenas com assets públicos
+        run: |
+          rm -rf dist
+          mkdir -p dist
+          cp index.html manifest.json service-worker.js icon-*.png dist/
+          cp -r css js dist/
+
       - name: Preparar artefato estático
         uses: actions/upload-pages-artifact@v3
         with:
-          path: '.'
+          path: 'dist'
 
       - name: Publicar no GitHub Pages
         id: deployment

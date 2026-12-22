@@ -47,26 +47,55 @@ function normalizarSql(texto) {
 }
 
 /**
+ * Divide uma lista de argumentos SQL em nível 0 de parênteses (ignorando vírgulas internas).
+ * @param {string} argsBrutos
+ */
+function dividirArgumentosTopLevel(argsBrutos) {
+  const partes = [];
+  let atual = '';
+  let profundidade = 0;
+  let emAspasSimples = false;
+
+  for (let i = 0; i < argsBrutos.length; i++) {
+    const ch = argsBrutos[i];
+    if (ch === "'" && argsBrutos[i - 1] !== '\\') {
+      emAspasSimples = !emAspasSimples;
+      atual += ch;
+      continue;
+    }
+    if (!emAspasSimples) {
+      if (ch === '(') profundidade++;
+      else if (ch === ')') profundidade = Math.max(0, profundidade - 1);
+      else if (ch === ',' && profundidade === 0) {
+        partes.push(atual);
+        atual = '';
+        continue;
+      }
+    }
+    atual += ch;
+  }
+  if (atual.trim()) partes.push(atual);
+  return partes;
+}
+
+/**
  * Extrai apenas os tipos dos parâmetros de uma lista de argumentos SQL de função.
- * Ex.: `p_org_id UUID, p_flag BOOLEAN DEFAULT false` -> `uuid, boolean`
+ * Ex.: `p_org_id UUID, p_limite INT DEFAULT 500` -> `uuid, integer`
  * @param {string} argsBrutos
  */
 function extrairTiposArgumentos(argsBrutos) {
   const limpo = argsBrutos.trim();
   if (!limpo) return '';
 
-  return limpo
-    .split(',')
+  return dividirArgumentosTopLevel(limpo)
     .map((parte) => {
       let item = parte.trim();
-      // Remove DEFAULT ...
       item = item.replace(/\bdefault\b[\s\S]*$/i, '').trim();
-      // Remove modo (IN, OUT, INOUT, VARIADIC)
       item = item.replace(/^(?:in|out|inout|variadic)\s+/i, '').trim();
       const tokens = item.split(/\s+/);
-      // Se houver nome + tipo (ex.: `p_org_id UUID`), descarta o primeiro token (nome do parâmetro)
       const tipo = tokens.length > 1 ? tokens.slice(1).join(' ') : tokens[0];
-      return normalizarSql(tipo);
+      const norm = normalizarSql(tipo);
+      return norm === 'int' || norm === 'int4' ? 'integer' : norm;
     })
     .join(', ');
 }
@@ -83,25 +112,52 @@ function normalizarRetorno(retBruto) {
 }
 
 /**
- * Extrai blocos `CREATE [OR REPLACE] FUNCTION ...` até `AS $...$`.
+ * Extrai blocos `CREATE [OR REPLACE] FUNCTION ...` com suporte a parênteses aninhados nos parâmetros.
  * @param {string} sqlSemComentarios
  */
 function extrairFuncoes(sqlSemComentarios) {
   const funcoes = [];
-  const regex =
-    /CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+([a-zA-Z_][a-zA-Z0-9_]*\.[a-zA-Z_][a-zA-Z0-9_]*)\s*\(([^)]*)\)\s*RETURNS\s+([\s\S]*?)\s+(?=LANGUAGE|AS\b|STABLE|IMMUTABLE|VOLATILE|SECURITY|SET\b)([\s\S]*?)\bAS\s+(\$[a-zA-Z0-9_]*\$)[\s\S]*?\5\s*;/gi;
+  const headerRegex =
+    /CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+([a-zA-Z_][a-zA-Z0-9_]*\.[a-zA-Z_][a-zA-Z0-9_]*)\s*\(/gi;
 
   let match;
-  while ((match = regex.exec(sqlSemComentarios)) !== null) {
-    const [, nomeCompleto, argsBrutos, retornoBruto, atributos] = match;
+  while ((match = headerRegex.exec(sqlSemComentarios)) !== null) {
+    const nomeCompleto = match[1];
+    let pos = headerRegex.lastIndex;
+    let profundidade = 1;
+    let emAspasSimples = false;
+
+    while (pos < sqlSemComentarios.length && profundidade > 0) {
+      const ch = sqlSemComentarios[pos];
+      if (ch === "'" && sqlSemComentarios[pos - 1] !== '\\') {
+        emAspasSimples = !emAspasSimples;
+      } else if (!emAspasSimples) {
+        if (ch === '(') profundidade++;
+        else if (ch === ')') profundidade--;
+      }
+      pos++;
+    }
+
+    if (profundidade !== 0) continue;
+
+    const argsBrutos = sqlSemComentarios.slice(headerRegex.lastIndex, pos - 1);
+    const restante = sqlSemComentarios.slice(pos);
+    const corpoMatch = restante.match(
+      /^\s*RETURNS\s+([\s\S]*?)\s+(?=LANGUAGE|AS\b|STABLE|IMMUTABLE|VOLATILE|SECURITY|SET\b)([\s\S]*?)\bAS\s+(\$[a-zA-Z0-9_]*\$)[\s\S]*?\3\s*;/i
+    );
+    if (!corpoMatch) continue;
+
+    const [, retornoBruto, atributos] = corpoMatch;
     funcoes.push({
       nome: nomeCompleto.toLowerCase(),
       argsTipos: extrairTiposArgumentos(argsBrutos),
       retorno: normalizarRetorno(retornoBruto),
-      atributos: atributos,
+      atributos,
       ehSecurityDefiner: /\bSECURITY\s+DEFINER\b/i.test(atributos),
       ehTrigger: /^trigger$/i.test(normalizarRetorno(retornoBruto))
     });
+
+    headerRegex.lastIndex = pos + corpoMatch[0].length;
   }
   return funcoes;
 }
@@ -190,10 +246,14 @@ if (!arquivos.includes('000_schema_inicial_perfis_escalas.sql')) {
 
 // Estado agregado ao longo da execução sequencial das migrations
 const assinaturasFuncoes = new Map(); // chave `schema.fn(tipos)` -> { retorno, arquivo }
+const funcoesAtivas = new Set();
 const selectPoliciesMembrosAtivas = new Set();
+const storagePoliciesAtivas = new Map(); // nome -> { arquivo, corpo }
 let adminOrgCheckDefinidoEm = null;
 let policyUpdateMembrosFinal = null;
 let vwEscalasFrotaUsaFuncao = false;
+let grantUpdateMembrosRestritoColunas = false;
+let triggerEscaladaMembrosPresente = false;
 
 for (const arquivo of arquivos) {
   const caminho = path.join(MIGRATIONS_DIR, arquivo);
@@ -231,12 +291,21 @@ for (const arquivo of arquivos) {
     }
   }
 
+  // Rastrear DROP FUNCTION para detectar sobrecargas obsoletas removidas
+  const dropFnRegex =
+    /DROP\s+FUNCTION\s+(?:IF\s+EXISTS\s+)?([a-zA-Z_][a-zA-Z0-9_]*\.[a-zA-Z_][a-zA-Z0-9_]*)\s*\(([^)]*)\)\s*;/gi;
+  let dm;
+  while ((dm = dropFnRegex.exec(sql)) !== null) {
+    funcoesAtivas.delete(`${dm[1].toLowerCase()}(${extrairTiposArgumentos(dm[2])})`);
+  }
+
   // 4 e 5. Validar funções SECURITY DEFINER, search_path, REVOKE/GRANT e assinaturas
   const funcoes = extrairFuncoes(sql);
   const { revokes, grants } = extrairPermissoesFuncoes(sql);
 
   for (const fn of funcoes) {
     const chave = `${fn.nome}(${fn.argsTipos})`;
+    funcoesAtivas.add(chave);
 
     // Consistência de assinatura de retorno entre migrations
     if (assinaturasFuncoes.has(chave)) {
@@ -320,7 +389,7 @@ for (const arquivo of arquivos) {
     }
   }
 
-  // 7. Validar CHECK de admin_org, privilégios mínimos e policies de membros_organizacao
+  // 7. Validar CHECK de admin_org, privilégios mínimos, trigger anti-escalada e policies de membros_organizacao
   const checkAdminRegex =
     /membros_organizacao_papel_check[\s\S]*?CHECK\s*\([\s\S]*?papel\s+IN\s*\(([^)]+)\)/gi;
   let cm;
@@ -341,11 +410,24 @@ for (const arquivo of arquivos) {
   while ((gm = grantMembrosRegex.exec(sql)) !== null) {
     const privilegios = gm[1].toUpperCase();
     const destino = gm[2].toLowerCase();
-    if (/\bauthenticated\b/.test(destino) && /\b(INSERT|DELETE|ALL)\b/.test(privilegios)) {
-      registrarErro(
-        `[Privilégios] "${arquivo}" concede privilégio excessivo (${gm[1].trim()}) em public.membros_organizacao para authenticated; use apenas SELECT, UPDATE.`
-      );
+    if (/\bauthenticated\b/.test(destino)) {
+      if (/\b(INSERT|DELETE|ALL)\b/.test(privilegios)) {
+        registrarErro(
+          `[Privilégios] "${arquivo}" concede privilégio excessivo (${gm[1].trim()}) em public.membros_organizacao para authenticated; use apenas SELECT e UPDATE (papel, embarcacao).`
+        );
+      }
+      if (/\bUPDATE\b/.test(privilegios)) {
+        grantUpdateMembrosRestritoColunas = /\bUPDATE\s*\(\s*papel\s*,\s*embarcacao\s*\)/i.test(gm[1]);
+      }
     }
+  }
+
+  if (
+    /CREATE\s+TRIGGER\s+trg_membros_organizacao_bloquear_escalada_tenant\b[\s\S]*?BEFORE\s+UPDATE\s+ON\s+public\.membros_organizacao/i.test(
+      sql
+    )
+  ) {
+    triggerEscaladaMembrosPresente = true;
   }
 
   if (/CREATE\s+POLICY\s+"Gestores de RH podem gerenciar membros"/i.test(sql)) {
@@ -378,6 +460,18 @@ for (const arquivo of arquivos) {
       );
     }
   }
+
+  // 8. Rastrear policies de storage.objects (bucket avatars)
+  const storageOpsRegex =
+    /(DROP\s+POLICY\s+(?:IF\s+EXISTS\s+)?"([^"]+)"\s+ON\s+storage\.objects\s*;|CREATE\s+POLICY\s+"([^"]+)"\s+ON\s+storage\.objects\b([\s\S]*?);)/gi;
+  let stm;
+  while ((stm = storageOpsRegex.exec(sql)) !== null) {
+    if (stm[2]) {
+      storagePoliciesAtivas.delete(stm[2]);
+    } else if (stm[3]) {
+      storagePoliciesAtivas.set(stm[3], { arquivo, corpo: stm[4] });
+    }
+  }
 }
 
 // Verificar que o CHECK de admin_org existe antes da migration 003
@@ -389,8 +483,32 @@ if (!adminOrgCheckDefinidoEm) {
   );
 }
 
+if (!funcoesAtivas.has('public.fn_listar_escalas_frota(date, integer)')) {
+  registrarErro(
+    '[Frota RPC] Esperada função ativa "public.fn_listar_escalas_frota(date, integer)" com filtro/limite internos.'
+  );
+}
+
+if (funcoesAtivas.has('public.fn_listar_escalas_frota()')) {
+  registrarErro(
+    '[Frota RPC] Sobrecarga antiga "public.fn_listar_escalas_frota()" sem parâmetros continua ativa (remova com DROP FUNCTION IF EXISTS).'
+  );
+}
+
 if (!vwEscalasFrotaUsaFuncao) {
   registrarErro('[View] "public.vw_escalas_frota" deve delegar a leitura da frota para "public.fn_listar_escalas_frota()".');
+}
+
+if (!grantUpdateMembrosRestritoColunas) {
+  registrarErro(
+    '[Privilégios] O GRANT de UPDATE final em public.membros_organizacao para authenticated deve ser restrito às colunas (papel, embarcacao).'
+  );
+}
+
+if (!triggerEscaladaMembrosPresente) {
+  registrarErro(
+    '[Cross-Tenant] Trigger BEFORE UPDATE "trg_membros_organizacao_bloquear_escalada_tenant" em public.membros_organizacao não encontrado.'
+  );
 }
 
 if (selectPoliciesMembrosAtivas.size !== 1) {
@@ -401,6 +519,24 @@ if (selectPoliciesMembrosAtivas.size !== 1) {
 
 if (!policyUpdateMembrosFinal) {
   registrarErro('[RLS] Nenhuma policy de UPDATE com bloqueio de auto-rebaixamento encontrada para public.membros_organizacao.');
+}
+
+// Validar endurecimento final das policies de storage.objects (bucket avatars)
+if (storagePoliciesAtivas.size === 0) {
+  registrarErro('[Storage] Nenhuma policy ativa encontrada em storage.objects para o bucket avatars.');
+} else {
+  for (const [nomePolicy, info] of storagePoliciesAtivas.entries()) {
+    if (!/array_length\s*\(\s*storage\.foldername\s*\(\s*name\s*\)\s*,\s*1\s*\)\s*=\s*1/i.test(info.corpo)) {
+      registrarErro(
+        `[Storage] Policy "${nomePolicy}" (definida em "${info.arquivo}") deve exigir "array_length(storage.foldername(name), 1) = 1".`
+      );
+    }
+    if (!/name\s*~\s*\(\s*'\^'\s*\|\|\s*auth\.uid\(\)::text\s*\|\|\s*'\/avatar\\\.\(jpg\|jpeg\|png\|webp\)\$'\s*\)/i.test(info.corpo)) {
+      registrarErro(
+        `[Storage] Policy "${nomePolicy}" (definida em "${info.arquivo}") deve validar o caminho com regex estrita "^<auth.uid()>/avatar.(jpg|jpeg|png|webp)$".`
+      );
+    }
+  }
 }
 
 if (erros.length > 0) {

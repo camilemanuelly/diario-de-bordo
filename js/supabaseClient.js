@@ -200,19 +200,81 @@ export async function prepararImagemAvatar(arquivo) {
   return { blob, ext: extensaoSaida, contentType: formatoSaida };
 }
 
+const REGEX_CAMINHO_AVATAR =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/avatar\.(jpg|jpeg|png|webp)$/i;
+
+/**
+ * Normaliza e valida um caminho relativo ou URL do bucket privado `avatars`.
+ * Rejeita path traversal (`..`), URLs fora do projeto/bucket e nomes inválidos.
+ * @param {string | null | undefined} valor
+ * @returns {string | null}
+ */
 export function normalizarCaminhoAvatar(valor) {
   if (!valor || typeof valor !== 'string') return null;
 
-  if (!valor.startsWith('http://') && !valor.startsWith('https://')) {
-    return (valor.split('?').at(0) || '').replace(/^\/+/, '');
+  const bruto = valor.trim();
+  if (
+    !bruto ||
+    bruto.startsWith('//') ||
+    bruto.includes('..') ||
+    bruto.includes('\\') ||
+    bruto.includes('\0') ||
+    /%(?:2e|2f|5c)/i.test(bruto)
+  ) {
+    return null;
   }
 
-  const match = valor.match(/\/avatars\/(.+)$/);
-  if (match && match.at(1)) {
-    return match.at(1)?.split('?').at(0) || null;
+  let candidato = bruto;
+
+  if (/^[a-z][a-z0-9+.-]*:/i.test(bruto)) {
+    let urlParsed;
+    let origemEsperada;
+    try {
+      urlParsed = new URL(bruto);
+      origemEsperada = new URL(APP_CONFIG.supabaseUrl).origin;
+    } catch {
+      return null;
+    }
+
+    if ((urlParsed.protocol !== 'https:' && urlParsed.protocol !== 'http:') || urlParsed.origin !== origemEsperada) {
+      return null;
+    }
+
+    const matchBucket = urlParsed.pathname.match(
+      /^\/storage\/v1\/object\/(?:public|sign|authenticated)\/avatars\/(.+)$/
+    );
+    if (!matchBucket || !matchBucket[1]) {
+      return null;
+    }
+
+    candidato = matchBucket[1];
+  } else {
+    candidato = (bruto.split('?')[0] || '').split('#')[0] || '';
+    candidato = candidato.replace(/^\/+/, '');
   }
 
-  return valor;
+  let decodificado;
+  try {
+    decodificado = decodeURIComponent(candidato);
+  } catch {
+    return null;
+  }
+
+  if (
+    !decodificado ||
+    decodificado.includes('..') ||
+    decodificado.includes('\\') ||
+    decodificado.includes('\0') ||
+    decodificado.startsWith('/')
+  ) {
+    return null;
+  }
+
+  if (!REGEX_CAMINHO_AVATAR.test(decodificado)) {
+    return null;
+  }
+
+  return decodificado;
 }
 
 export async function obterUrlAssinadaAvatar(avatarRef, segundosExpiracao = 3600) {
@@ -266,12 +328,10 @@ export async function listarEscalasFrota() {
   const sb = obterClienteSupabase();
   const limiteInicio = new Date(Date.now() - 180 * 86_400_000).toISOString().slice(0, 10);
 
-  const { data, error } = await sb
-    .from('vw_escalas_frota')
-    .select('*')
-    .gte('data_fim', limiteInicio)
-    .order('data_inicio', { ascending: false })
-    .limit(500);
+  const { data, error } = await sb.rpc('fn_listar_escalas_frota', {
+    p_limite_inicio: limiteInicio,
+    p_limite: 500
+  });
 
   if (error) throw error;
   return data || [];

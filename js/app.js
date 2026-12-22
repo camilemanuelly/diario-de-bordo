@@ -327,7 +327,7 @@ async function carregarPerfilApp() {
     if (perfilServidor) {
       estado.perfilAtual = perfilServidor;
       await salvarPerfilLocal(userId, perfilServidor);
-      atualizarBannerOffline({ ativo: false });
+      atualizarBannerOffline({ ativo: !navigator.onLine });
       renderizarPerfilUI({ perfil: estado.perfilAtual, usuario: estado.usuarioAtual });
       await atualizarAvatarAssinadoPerfil();
     }
@@ -385,7 +385,7 @@ async function carregarEscalasApp(opcoes = { renderLocalPrimeiro: true }) {
       estado.registrosCache = escalasReconciliadas;
       await substituirEscalasUsuarioLocal(userId, escalasReconciliadas);
 
-      atualizarBannerOffline({ ativo: false });
+      atualizarBannerOffline({ ativo: !navigator.onLine });
       atualizarTelasDeEscala();
     } catch (erro) {
       console.warn('[Escalas] Revalidação remota falhou:', erro);

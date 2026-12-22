@@ -72,6 +72,16 @@ async function mockarBackendSupabase(page, opcoes = {}) {
               async signOut() { return { error: null }; }
             },
             from(tabela) { return criarQueryBuilder(tabela); },
+            async rpc(nome, params = {}) {
+              const res = await fetch(url + '/rest/v1/rpc/' + nome, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(params)
+              });
+              const body = await res.json().catch(() => null);
+              if (!res.ok) return { data: null, error: body || { message: 'Erro HTTP ' + res.status } };
+              return { data: body, error: null };
+            },
             storage: { from() { return { upload: async () => ({}), getPublicUrl: () => ({ data: { publicUrl: '' } }) }; } }
           };
         }
@@ -108,6 +118,14 @@ async function mockarBackendSupabase(page, opcoes = {}) {
 
   // Mock de Vínculos de Gestão e Visão da Frota
   await page.route('**/rest/v1/membros_organizacao**', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([])
+    });
+  });
+
+  await page.route('**/rest/v1/rpc/fn_listar_escalas_frota**', async (route) => {
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -412,6 +430,16 @@ test('Cenário 5: Multi-aba concorrente compartilha Web Lock e envia POST /escal
                 async signOut() { return { error: null }; }
               },
               from(tabela) { return criarQueryBuilder(tabela); },
+              async rpc(nome, params = {}) {
+                const res = await fetch(url + '/rest/v1/rpc/' + nome, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify(params)
+                });
+                const body = await res.json().catch(() => null);
+                if (!res.ok) return { data: null, error: body || { message: 'Erro HTTP ' + res.status } };
+                return { data: body, error: null };
+              },
               storage: { from() { return { upload: async () => ({}), getPublicUrl: () => ({ data: { publicUrl: '' } }) }; } }
             };
           }
@@ -438,6 +466,10 @@ test('Cenário 5: Multi-aba concorrente compartilha Web Lock e envia POST /escal
     });
 
     await context.route('**/rest/v1/membros_organizacao**', async (route) => {
+      await route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+    });
+
+    await context.route('**/rest/v1/rpc/fn_listar_escalas_frota**', async (route) => {
       await route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
     });
 
