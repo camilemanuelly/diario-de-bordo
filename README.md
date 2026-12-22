@@ -1,112 +1,145 @@
-# Diário de Bordo Fluvial
+# Diário de Bordo
 
-> **Aplicação Web Progressiva (PWA) Offline-First para Gestão Operacional de Escalas, Previsão de Rendições e Governança de Equipes no Transporte Fluvial.**
+Aplicação web instalável no celular (PWA) feita para ajudar tripulantes e equipes de operação fluvial a registrar escalas de trabalho, calcular folgas e acompanhar previsões de desembarque mesmo quando o barco fica dias sem sinal de internet.
 
-[![CI/CD](https://img.shields.io/github/actions/workflow/status/camilemanuelly/diario-de-bordo/ci.yml?branch=main&label=CI%2FCD)](https://github.com/camilemanuelly/diario-de-bordo/actions)
-[![TypeScript](https://img.shields.io/badge/TypeScript-JSDoc%20Strict-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-[![Tests](https://img.shields.io/badge/Tests-20%20Unit%20%2B%20E2E-16a34a)](https://playwright.dev/)
-[![LGPD](https://img.shields.io/badge/LGPD-Art.%2011%20Compliant-0284c7)](https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2018/lei/l13709.htm)
+## Por que eu fiz este projeto
 
----
+Na navegação fluvial da Região Norte, comboios e empurradores passam vários dias em trechos de rio sem telefone nem internet móvel. No dia a dia, isso acaba gerando dois problemas bem comuns:
 
-## Visão Geral & Problema Resolvido
+1. Para quem está embarcado: fica difícil controlar de cabeça quantos dias de bordo foram cumpridos, quantas folgas foram acumuladas e quando deve ser o próximo desembarque, principalmente quando há atestado médico ou mudança de escala no meio do ciclo.
+2. Para quem acompanha em terra (comandantes, RH e supervisão): sem uma visão organizada da frota, fica mais fácil acontecer rendição de última hora ou erro no saldo de folgas.
 
-Na navegação fluvial da Região Norte, comboios e empurradores passam dias ou semanas operando em trechos sem sinal de telefonia ou internet móvel. Esse isolamento gera dois gargalos críticos na gestão operacional:
+A ideia do Diário de Bordo foi criar uma aplicação simples de usar no celular que continua funcionando sem internet. O tripulante lança os períodos normalmente, tudo fica salvo no próprio aparelho usando IndexedDB e, assim que o sinal volta, a aplicação envia as alterações para o banco no Supabase.
 
-1. **Na ponta (Tripulante):** O aquaviário perde o controle preciso das suas datas de embarque, porto e folgas acumuladas, dependendo de anotações em papel ou mensagens dispersas.
-2. **Em terra (Supervisão e RH):** A equipe administrativa não consegue prever com antecedência quem está atingindo o limite da escala, gerando rendições de emergência, custos extras com lanchas de apoio e divergências no saldo de descanso.
+## O que o sistema faz hoje
 
-O **Diário de Bordo Fluvial** resolve esse cenário com arquitetura **100% Offline-First**: o tripulante registra seus períodos normalmente no celular sem conexão e, assim que o aparelho encontra sinal, a fila de sincronização reconcilia os dados de forma segura com o PostgreSQL/Supabase.
+### Para o tripulante (funciona offline)
+- Cadastro, edição e exclusão de lançamentos de Porto, Embarque, Folga e Atestado.
+- Cálculo automático de dias trabalhados, folgas acumuladas, folgas usufruídas e saldo, funcionando com escalas configuráveis no perfil (por padrão 10x5, mas também aceita outras proporções como 14x6, 21x7 ou 30x15).
+- Calendário mensal com destaque do dia atual e previsão da próxima folga e do retorno ao trabalho.
+- Atestado médico pausa a contagem do ciclo de trabalho/folga sem apagar o registro operacional do dia.
+- Fila de sincronização local (`sync_queue`): se o usuário criar e editar o mesmo registro sem internet, a fila junta as mudanças antes de enviar. Se der conflito de datas no servidor, a tela mostra o aviso para corrigir e reenviar.
+- Controle entre abas com Web Locks API para evitar envio duplicado quando o aplicativo está aberto em mais de uma aba.
+- Logout seguro para aparelhos compartilhados: limpa os dados locais no IndexedDB e remove o token de sessão salvo no navegador mesmo quando o usuário sai sem internet.
+- Recuperação de senha por e-mail e edição de perfil com foto (avatar salvo em bucket privado com URL assinada).
 
----
+### Para gestores da frota (`comandante`, `rh` e `admin_org`)
+- Visão da Frota com filtro por embarcação e por tipo de lançamento.
+- Radar de Rendições dividido em: rendições urgentes (até 7 dias), planejamento (8 a 15 dias) e tripulantes disponíveis em terra.
+- Botão para copiar um resumo da semana já formatado para colar no WhatsApp.
+- Proteção de dados sensíveis (LGPD, Art. 11): as observações de registros do tipo Atestado são ocultadas na consulta da frota (`fn_listar_escalas_frota`), exibindo apenas que há sigilo médico.
 
-## Principais Funcionalidades
+### Para administradores da organização (`admin_org`)
+- Painel "Equipe e Permissões" para buscar colaboradores e alterar o papel de acesso (`tripulante`, `comandante`, `rh` ou `admin_org`).
+- Trava tanto na interface quanto no banco de dados (RLS) para impedir auto-rebaixamento e alteração indevida de usuários de outras organizações.
 
-### 1. Operação do Tripulante (Offline-First)
-- **Lançamentos sem internet:** Cadastro, edição e exclusão de períodos de *Porto*, *Embarque*, *Folga* e *Atestado* gravados localmente no IndexedDB.
-- **Fila de Sincronização Resiliente (`sync_queue`):** Reconciliação Push-then-Pull com coalescência de mutações pendentes, identificação provisória (`temp_UUID`) e tratamento de conflitos de datas (`btree_gist`).
-- **Motor de Cálculos Civis em UTC:** Aritmética inteira sem erro de ponto flutuante (IEEE-754) e datas civis imunes a deslocamento de fuso horário, com suspensão automática de ciclo durante atestados médicos.
+## Tecnologias usadas
 
-### 2. Visão da Frota & Radar de Rendições
-- **Radar de Rendições (7 e 15 dias):** Destaca automaticamente tripulantes com embarque vencendo nos próximos 7 dias (rendições urgentes) e entre 8 e 15 dias (planejamento logístico).
-- **Disponíveis em Terra:** Lista tripulantes que estão em folga e concluindo o ciclo de descanso regulamentar para substituição imediata.
-- **Boletim Semanal em 1 Clique:** Botão *Copiar Resumo da Semana* que gera um relatório formatado pronto para colar no WhatsApp da supervisão e operações.
+- **Front-end:** HTML5, CSS3 responsivo e JavaScript puro com ES Modules (sem framework).
+- **PWA e modo offline:** Service Worker (`service-worker.js`), Manifesto (`manifest.json`) e IndexedDB nativo do navegador.
+- **Back-end e banco de dados:** Supabase (Auth, Storage e PostgreSQL) com políticas RLS, restrição `btree_gist` contra sobreposição de datas, funções SQL e migrations versionadas (`000` a `005`).
+- **Segurança no navegador:** Content Security Policy (CSP) sem `unsafe-inline` em estilos, `form-action 'self'` e SDK do Supabase com versão fixada e hash de integridade (SRI).
+- **Acessibilidade:** navegação por teclado no calendário, controle de foco (`focus trap` e `inert`) no modal de cadastro e rótulos ARIA nos controles.
+- **Qualidade e testes:** TypeScript (`tsc --noEmit`) checando arquivos JS via JSDoc com `strictNullChecks`, testes unitários com o runner nativo do Node.js, testes ponta a ponta (E2E) com Playwright e validação automática das migrations SQL.
+- **CI/CD:** GitHub Actions (`.github/workflows/deploy.yml`) que valida migrations, roda typecheck, testes unitários, testes E2E e publica no GitHub Pages apenas a pasta `dist/` com os arquivos públicos do site.
 
-### 3. Governança Corporativa & LGPD (Art. 11)
-- **Hierarquia Multi-Tenant em 3 Níveis:**
-  - **Admin da Organização (`admin_org`):** Painel administrativo *Equipe e Permissões* para promover ou alterar papéis de acesso (`Tripulante`, `Comandante`, `RH` ou `Admin`) diretamente pela interface, com busca instantânea e trava contra auto-rebaixamento.
-  - **Gestão Operacional (`rh` / `comandante`):** Acesso consolidado à Visão da Frota, Radar de Rendições e Resumo Semanal.
-  - **Tripulante (`tripulante`):** Acesso restrito à própria caderneta de escalas e previsões.
-- **Sigilo Médico (LGPD Art. 11):** Mascaramento automático de observações clínicas em registros de *Atestado* nas views gerenciais compartilhadas (`vw_escalas_frota`).
-
----
-
-## Stack Tecnológica
-
-| Camada | Tecnologias Utilizadas |
-| :--- | :--- |
-| **Frontend / PWA** | Vanilla JavaScript (ES6+ Modules), HTML5 semântico, CSS3 responsivo, Service Worker |
-| **Persistência Local** | IndexedDB nativo (`escalas`, `perfis`, `sync_queue`) + cache de sessão |
-| **Backend & Banco** | Supabase, PostgreSQL, Row Level Security (RLS), `btree_gist`, Views e Functions |
-| **Tipagem Estática** | TypeScript (`tsc --noEmit`) via JSDoc estrito (`// @ts-check`) |
-| **Qualidade & Testes** | Node.js Test Runner (20 testes unitários) e Playwright (testes E2E offline/online) |
-| **CI / CD** | GitHub Actions (typecheck, testes unitários, E2E e deploy contínuo) |
-
----
-
-## Qualidade de Código & Testes Automatizados
-
-```bash
-# 1. Verificação estática de tipos (TypeScript / JSDoc)
-npm run typecheck
-
-# 2. Execução dos 20 testes unitários determinísticos
-npm test
-
-# 3. Execução dos testes End-to-End (Playwright)
-npx playwright test
-```
-
-**Cenários cobertos pela suíte de testes:**
-- Aritmética inteira em escalas simétricas e assimétricas (`10x5`, `20x10`, `30x15`, `21x7`, `14x6`).
-- Travessia de virada de mês, virada de ano e anos bissextos em UTC sem desvio de fuso.
-- Suspensão de contagem e congelamento de ciclo por múltiplos atestados sobrepostos.
-- Classificação do Radar de Rendições (7 dias, 15 dias, disponíveis em terra e contagem sigilosa de atestados).
-- Fluxo E2E completo de criação offline, coalescência na `sync_queue`, reconciliação na reconexão e resolução de conflitos do servidor.
-
----
-
-## Arquitetura do Projeto
+## Estrutura de pastas
 
 ```text
 diario-de-bordo/
-├── index.html                   # Estrutura semântica da aplicação e painéis de gestão
-├── manifest.json                # Manifesto PWA para instalação em dispositivos móveis
-├── service-worker.js            # Cache offline de assets estáticos
+├── index.html                           # Tela principal, formulários, calendário e painéis
+├── manifest.json                        # Configuração para instalar o app no celular (PWA)
+├── service-worker.js                    # Cache dos arquivos estáticos para abrir sem internet
+├── icon-192.png / icon-512.png          # Ícones do aplicativo
 ├── css/
-│   └── styles.css               # Design system responsivo e temas de status
+│   └── styles.css                       # Estilos responsivos (desktop e celular)
 ├── js/
-│   ├── config.js                # Configurações públicas e constantes operacionais
-│   ├── supabaseClient.js        # Comunicação com Auth, Storage, RPCs e Views do Supabase
-│   ├── indexedDB.js             # Persistência local transacional e fila de sincronização
-│   ├── storageCache.js          # Utilitários de estado leve por usuário
-│   ├── migracao.js              # Migração segura de legado para IndexedDB
-│   ├── syncEngine.js            # Motor de sincronização Push-then-Pull com backoff
-│   ├── escalaEngine.js          # Motor puro de cálculo temporal, folgas e radar da frota
-│   ├── ui.js                    # Renderização de DOM, micro-interações e sanitização XSS
-│   └── app.js                   # Orquestração de sessão, eventos e fluxo offline-first
-├── migrations/                  # Scripts SQL de schema, RLS, views e governança
+│   ├── config.js                        # Configurações públicas do app e lista de patentes
+│   ├── supabaseClient.js                # Chamadas de autenticação, banco, RPCs e storage
+│   ├── indexedDB.js                     # Banco local no navegador (perfis, escalas e sync_queue)
+│   ├── storageCache.js                  # Flags leves de interface e limpeza no logout
+│   ├── migracao.js                      # Migração de dados antigos do localStorage para o IndexedDB
+│   ├── syncEngine.js                    # Fila de sincronização offline/online com retry e Web Locks
+│   ├── escalaEngine.js                  # Regras de negócio: cálculo de dias, folgas, previsões e radar
+│   ├── ui.js                            # Renderização da tela, modais, acessibilidade e escape HTML
+│   └── app.js                           # Arquivo principal que conecta eventos, sessão e sync
+├── migrations/
+│   ├── 000_schema_inicial_perfis_escalas.sql
+│   ├── 001_blindagem_e_integridade.sql
+│   ├── 002_multiusuario_rls_e_avatars.sql
+│   ├── 003_security_invoker_e_rls_admin.sql
+│   ├── 004_storage_hardening_e_indices.sql
+│   └── 005_hardening_frota_rpc_membros_storage.sql
 ├── tests/
-│   ├── escalaEngine.test.js     # 20 testes unitários determinísticos
-│   └── offline-sync.spec.js     # Suíte E2E no Playwright
-└── .github/workflows/           # Pipeline de CI/CD
+│   ├── escalaEngine.test.js             # Testes das regras de escala, datas, atestados e radar
+│   ├── pwaCsp.test.js                   # Testes de cache do PWA, versão/SRI do SDK e CSP
+│   ├── storageCache.test.js             # Testes de limpeza local e remoção de tokens no logout
+│   ├── supabaseClient.test.js           # Testes de validação de avatar, reset de senha e signOut
+│   └── e2e/
+│       └── offline-sync.spec.js         # 12 testes E2E (14 cenários) no Playwright
+├── .github/
+│   ├── scripts/validate-migrations.mjs  # Valida ordem e regras de segurança das migrations SQL
+│   └── workflows/deploy.yml             # Pipeline de testes e publicação no GitHub Pages
+├── package.json
+├── playwright.config.js
+└── tsconfig.json
 ```
 
----
+## Como rodar o projeto localmente
+
+Pré-requisitos: Node.js 20 ou superior e Python 3 (usado para subir um servidor local simples nos testes E2E, ou qualquer servidor HTTP estático de sua preferência).
+
+1. Clone o repositório e instale as dependências de desenvolvimento:
+
+```bash
+git clone https://github.com/camilemanuelly/diario-de-bordo.git
+cd diario-de-bordo
+npm install
+```
+
+2. Para abrir a aplicação localmente no navegador:
+
+```bash
+python3 -m http.server 4173 --bind 127.0.0.1
+```
+
+Depois acesse `http://127.0.0.1:4173`.
+
+Obs.: o arquivo `js/config.js` aponta para um projeto Supabase com chave pública (`publishable key`). Se quiser usar seu próprio banco Supabase, aplique os scripts da pasta `migrations/` em ordem numérica (`000` até `005`) no SQL Editor do Supabase e troque a URL e a chave em `js/config.js`.
+
+## Como rodar os testes e validações
+
+```bash
+# 1. Validar ordem e segurança das migrations SQL
+node .github/scripts/validate-migrations.mjs
+
+# 2. Verificar tipagem JS via JSDoc (TypeScript)
+npm run typecheck
+
+# 3. Rodar os 37 testes unitários
+npm run test:unit
+
+# 4. Instalar o Chromium do Playwright (apenas na primeira vez) e rodar os testes E2E
+npx playwright install chromium
+npm run test:e2e
+```
+
+Resumo do que a suíte de testes verifica:
+- **37 testes unitários:** cálculo de folgas em escalas simétricas e assimétricas, anos bissextos (incluindo registros de 366 dias), congelamento de ciclo com atestados, validação de sobreposição de datas, classificação do Radar de Rendições, sincronização da versão de cache do PWA, hash SRI e CSP, limpeza de tokens no logout e proteção contra path traversal no caminho do avatar.
+- **12 testes E2E (14 cenários no Playwright):** criação e edição offline, união de operações na fila (`sync_queue`), envio antes da leitura na reconexão, resolução de conflito `23P01`, sincronização entre duas abas com Web Lock, edição durante envio em andamento, logout offline, recuperação de senha, sessão expirada (`401`), painel da frota com sigilo LGPD, painel admin e acessibilidade por teclado/foco no modal.
+
+## O que aprendi construindo este projeto
+
+Mesmo estando no início do curso de Engenharia de Software, desenvolver este projeto na prática me ajudou a entender conceitos importantes além do básico de HTML, CSS e JavaScript:
+- Como separar regras de negócio (`escalaEngine.js`) da manipulação de tela (`ui.js`) para conseguir escrever testes unitários de verdade.
+- Como lidar com datas sem depender do fuso horário do aparelho e evitar erros de arredondamento.
+- Como pensar em cenários reais de falha: falta de internet, duas abas abertas ao mesmo tempo, sessão expirada e uso de celular compartilhado.
+- Como proteger dados no próprio banco de dados com Row Level Security (RLS), funções `SECURITY DEFINER` e cuidados com privacidade (LGPD), em vez de confiar apenas na interface.
 
 ## Autora
 
 **Camile Manuelly Nunes**  
-Estudante de Engenharia de Software | Apoio Operacional, Dados & Soluções Digitais  
-- Belém – PA • `camilenunes650@gmail.com`  
+Estudante de Engenharia de Software
+- Belém - PA
+- E-mail: `camilenunes650@gmail.com`
 - GitHub: [@camilemanuelly](https://github.com/camilemanuelly)
