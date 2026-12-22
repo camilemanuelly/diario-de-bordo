@@ -1,9 +1,11 @@
-const CACHE_NAME = 'diario-bordo-shell-v11';
+const CACHE_NAME = 'diario-bordo-shell-v12';
 const SUPABASE_SDK_URL = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.min.js';
 const ASSETS_ESTATICOS = [
   './',
   './index.html',
   './css/styles.css',
+  './fonts/outfit-latin-wght-normal.woff2',
+  './fonts/outfit-latin-ext-wght-normal.woff2',
   './js/config.js',
   './js/escalaEngine.js',
   './js/storageCache.js',

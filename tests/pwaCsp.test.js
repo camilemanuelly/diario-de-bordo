@@ -59,3 +59,18 @@ test('CSP: style-src sem unsafe-inline, form-action self e zero style="..." em i
     );
   }
 });
+
+test('PWA: todos os assets locais listados em ASSETS_ESTATICOS existem no repositório', () => {
+  const sw = fs.readFileSync(path.join(RAIZ, 'service-worker.js'), 'utf8');
+  const matchLista = sw.match(/const\s+ASSETS_ESTATICOS\s*=\s*\[([\s\S]*?)\];/);
+  assert.ok(matchLista, 'ASSETS_ESTATICOS deve estar definido em service-worker.js');
+
+  const assetsLocais = [...matchLista[1].matchAll(/['"](\.\/[^'"]+)['"]/g)].map((m) => m[1]);
+  assert.ok(assetsLocais.length > 0, 'ASSETS_ESTATICOS deve conter assets locais');
+
+  for (const asset of assetsLocais) {
+    if (asset === './') continue;
+    const caminho = path.join(RAIZ, asset.slice(2));
+    assert.ok(fs.existsSync(caminho), `Asset listado no Service Worker não existe: ${asset}`);
+  }
+});

@@ -246,37 +246,211 @@ export function atualizarBannerOffline({ ativo, salvoEm = null } = {}) {
   definirVisibilidade(banner, true);
 }
 
-export function alternarVisaoAutenticada(logado) {
+const AUTH_CURVA_LOGIN = 'M0,36 C95,-6 245,54 390,14 L390,48 L0,48 Z';
+const AUTH_CURVA_CADASTRO = 'M0,16 C120,52 260,-6 390,32 L390,48 L0,48 Z';
+
+/** @type {ReturnType<typeof setTimeout>[]} */
+let timersSplashAuth = [];
+let splashAuthExecutado = false;
+let splashAuthEmAndamento = false;
+
+function limparTimersSplashAuth() {
+  for (const id of timersSplashAuth) {
+    clearTimeout(id);
+  }
+  timersSplashAuth = [];
+}
+
+function prefereMovimentoReduzidoAuth() {
+  return (
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  );
+}
+
+/**
+ * Executa a sequência animada Splash -> Login uma única vez no boot não autenticado.
+ */
+export function executarSplashAuthUI() {
+  const authView = /** @type {HTMLElement | null} */ (document.getElementById('auth-view'));
+  const curvePath = document.getElementById('auth-sheet-curve-path');
+  if (!authView) return;
+
+  limparTimersSplashAuth();
+  splashAuthExecutado = true;
+  splashAuthEmAndamento = true;
+
+  authView.classList.remove('splash-icon-in', 'splash-name-in');
+  authView.dataset.state = 'splash';
+  if (curvePath) curvePath.setAttribute('d', AUTH_CURVA_LOGIN);
+
+  if (prefereMovimentoReduzidoAuth()) {
+    authView.classList.add('splash-icon-in', 'splash-name-in');
+    timersSplashAuth.push(setTimeout(() => atualizarModoAuthUI('login'), 260));
+    return;
+  }
+
+  timersSplashAuth.push(setTimeout(() => authView.classList.add('splash-icon-in'), 80));
+  timersSplashAuth.push(setTimeout(() => authView.classList.add('splash-name-in'), 440));
+  timersSplashAuth.push(setTimeout(() => atualizarModoAuthUI('login'), 1450));
+}
+
+/**
+ * @param {boolean} logado
+ * @param {{ animarSplash?: boolean, modoAuth?: 'login' | 'signup' }} [opcoes]
+ */
+export function alternarVisaoAutenticada(logado, { animarSplash = false, modoAuth = 'login' } = {}) {
   const authView = document.getElementById('auth-view');
   const appView = document.getElementById('app-view');
-  if (!logado) {
-    fecharModalRegistroUI();
+
+  if (typeof document !== 'undefined' && document.body) {
+    document.body.classList.toggle('is-auth-screen', !logado);
   }
-  definirVisibilidade(authView, !logado);
-  definirVisibilidade(appView, Boolean(logado));
+
+  if (logado) {
+    limparTimersSplashAuth();
+    splashAuthEmAndamento = false;
+    definirVisibilidade(authView, false);
+    definirVisibilidade(appView, true);
+    return;
+  }
+
+  fecharModalRegistroUI();
+  definirVisibilidade(authView, true);
+  definirVisibilidade(appView, false);
+
+  if (animarSplash && !splashAuthExecutado) {
+    executarSplashAuthUI();
+  } else if (!splashAuthEmAndamento) {
+    atualizarModoAuthUI(modoAuth);
+  }
 }
 
+/**
+ * @param {'login' | 'signup' | string} modoAuth
+ */
 export function atualizarModoAuthUI(modoAuth) {
-  const isLogin = modoAuth === 'login';
-  const tabLogin = document.getElementById('tab-login');
-  const tabSignup = document.getElementById('tab-signup');
-  const submitBtn = document.getElementById('auth-submit');
-  const msgEl = document.getElementById('auth-msg');
-  if (tabLogin) {
-    tabLogin.className = isLogin ? 'btn-active-tab' : 'btn-secondary';
-    tabLogin.setAttribute('aria-selected', String(isLogin));
+  limparTimersSplashAuth();
+  splashAuthEmAndamento = false;
+
+  const isLogin = modoAuth !== 'signup';
+  const authView = /** @type {HTMLElement | null} */ (document.getElementById('auth-view'));
+  const curvePath = document.getElementById('auth-sheet-curve-path');
+  const btnVoltar = document.getElementById('btn-voltar-login');
+  const signupHeading = authView?.querySelector('.auth-signup-heading');
+  const wrapNome = document.getElementById('auth-wrap-nome');
+  const wrapConfirm = document.getElementById('auth-wrap-password-confirm');
+  const inputNome = /** @type {HTMLInputElement | null} */ (document.getElementById('auth-nome'));
+  const inputSenha = /** @type {HTMLInputElement | null} */ (document.getElementById('auth-password'));
+  const inputConfirm = /** @type {HTMLInputElement | null} */ (document.getElementById('auth-password-confirm'));
+  const eyeConfirm = wrapConfirm?.querySelector('.auth-eye-btn');
+  const wrapForgot = document.getElementById('auth-forgot-wrap');
+  const linkForgot = document.getElementById('link-esqueci-senha');
+  const footerPrompt = document.getElementById('auth-footer-prompt');
+  const footerSwitch = document.getElementById('btn-alternar-modo-auth');
+
+  if (authView) {
+    authView.dataset.state = isLogin ? 'login' : 'signup';
+    authView.classList.add('splash-icon-in', 'splash-name-in');
   }
-  if (tabSignup) {
-    tabSignup.className = !isLogin ? 'btn-active-tab' : 'btn-secondary';
-    tabSignup.setAttribute('aria-selected', String(!isLogin));
+  if (curvePath) {
+    curvePath.setAttribute('d', isLogin ? AUTH_CURVA_LOGIN : AUTH_CURVA_CADASTRO);
   }
-  if (submitBtn) submitBtn.innerText = isLogin ? 'Entrar' : 'Criar conta';
-  if (msgEl) msgEl.innerText = '';
+  if (btnVoltar) {
+    btnVoltar.setAttribute('tabindex', isLogin ? '-1' : '0');
+    btnVoltar.setAttribute('aria-hidden', String(isLogin));
+  }
+  if (signupHeading) {
+    signupHeading.setAttribute('aria-hidden', String(isLogin));
+  }
+  if (wrapNome) {
+    wrapNome.setAttribute('aria-hidden', String(isLogin));
+  }
+  if (wrapConfirm) {
+    wrapConfirm.setAttribute('aria-hidden', String(isLogin));
+  }
+  if (inputNome) {
+    inputNome.disabled = isLogin;
+    inputNome.required = !isLogin;
+  }
+  if (inputConfirm) {
+    inputConfirm.disabled = isLogin;
+    inputConfirm.required = !isLogin;
+    if (isLogin) inputConfirm.value = '';
+  }
+  if (eyeConfirm) {
+    eyeConfirm.setAttribute('tabindex', isLogin ? '-1' : '0');
+  }
+  if (inputSenha) {
+    inputSenha.setAttribute('autocomplete', isLogin ? 'current-password' : 'new-password');
+  }
+  if (wrapForgot) {
+    wrapForgot.setAttribute('aria-hidden', String(!isLogin));
+  }
+  if (linkForgot) {
+    linkForgot.setAttribute('tabindex', isLogin ? '0' : '-1');
+  }
+  if (footerPrompt) {
+    footerPrompt.textContent = isLogin ? 'Não tem conta?' : 'Já tem conta?';
+  }
+  if (footerSwitch) {
+    footerSwitch.textContent = isLogin ? 'Criar conta' : 'Entrar';
+  }
+
+  definirMensagemAuth('');
 }
 
-export function definirMensagemAuth(texto) {
+/**
+ * @param {boolean} carregando
+ */
+export function definirLoadingAuthUI(carregando) {
+  const submitBtn = /** @type {HTMLButtonElement | null} */ (document.getElementById('auth-submit'));
+  if (!submitBtn) return;
+  submitBtn.disabled = Boolean(carregando);
+  submitBtn.classList.toggle('is-loading', Boolean(carregando));
+  submitBtn.setAttribute('aria-busy', String(Boolean(carregando)));
+}
+
+/**
+ * @param {HTMLElement | null} botao
+ */
+export function alternarVisibilidadeSenhaUI(botao) {
+  if (!botao) return;
+  const alvoId = botao.dataset.toggleTarget;
+  if (!alvoId) return;
+
+  const input = /** @type {HTMLInputElement | null} */ (document.getElementById(alvoId));
+  if (!input) return;
+
+  const mostrar = input.type === 'password';
+  input.type = mostrar ? 'text' : 'password';
+  botao.classList.toggle('is-showing', mostrar);
+  botao.setAttribute('aria-pressed', String(mostrar));
+
+  const rotulo =
+    alvoId === 'auth-password-confirm'
+      ? mostrar
+        ? 'Ocultar confirmação de senha'
+        : 'Exibir confirmação de senha'
+      : mostrar
+        ? 'Ocultar senha'
+        : 'Exibir senha';
+
+  botao.setAttribute('aria-label', rotulo);
+  botao.setAttribute('title', mostrar ? 'Ocultar senha' : 'Exibir senha');
+}
+
+/**
+ * @param {string} texto
+ * @param {'neutro' | 'sucesso' | 'erro'} [tipo]
+ */
+export function definirMensagemAuth(texto, tipo = 'neutro') {
   const msgEl = document.getElementById('auth-msg');
-  if (msgEl) msgEl.innerText = texto || '';
+  if (!msgEl) return;
+  msgEl.innerText = texto || '';
+  msgEl.classList.toggle('is-ok', Boolean(texto) && tipo === 'sucesso');
+  msgEl.classList.toggle('is-err', Boolean(texto) && tipo === 'erro');
 }
 
 /**

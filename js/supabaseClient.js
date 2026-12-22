@@ -96,9 +96,18 @@ export async function entrarComSenha(email, password) {
   return data;
 }
 
-export async function cadastrarComSenha(email, password) {
+/**
+ * @param {string} email
+ * @param {string} password
+ * @param {string} [nomeExibicao]
+ */
+export async function cadastrarComSenha(email, password, nomeExibicao = '') {
   const sb = obterClienteSupabase();
-  const { data, error } = await sb.auth.signUp({ email, password });
+  const nomeLimpo = String(nomeExibicao || '').trim();
+  const payload = nomeLimpo
+    ? { email, password, options: { data: { nome_exibicao: nomeLimpo } } }
+    : { email, password };
+  const { data, error } = await sb.auth.signUp(payload);
   if (error) throw error;
   return data;
 }

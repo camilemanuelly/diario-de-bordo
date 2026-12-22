@@ -52,10 +52,12 @@ import {
   abrirModalNovoRegistroUI,
   alternarFormularioSecao,
   alternarVisaoAutenticada,
+  alternarVisibilidadeSenhaUI,
   atualizarAvisoExtensaoTrabalhoUI,
   atualizarBannerOffline,
   atualizarModoAuthUI,
   atualizarSeletorOrganizacaoEquipeUI,
+  definirLoadingAuthUI,
   definirMensagemAuth,
   definirVisibilidade,
   fecharFormulariosPerfilEConta,
@@ -725,7 +727,11 @@ async function aplicarSessaoInterno(session) {
     estado.avisoFolgaDispensadoData = null;
     estado.continuaTrabalhandoConfirmadoHoje = null;
     atualizarBannerOffline({ ativo: false });
-    alternarVisaoAutenticada(false);
+    estado.modoAuth = 'login';
+    alternarVisaoAutenticada(false, {
+      animarSplash: !bootSessaoConcluido,
+      modoAuth: 'login'
+    });
   }
 }
 
@@ -1041,9 +1047,20 @@ function vincularEventos() {
     }
   });
 
-  document.getElementById('tab-login')?.addEventListener('click', () => {
+  document.getElementById('btn-voltar-login')?.addEventListener('click', () => {
     estado.modoAuth = 'login';
     atualizarModoAuthUI('login');
+  });
+
+  document.getElementById('btn-alternar-modo-auth')?.addEventListener('click', () => {
+    estado.modoAuth = estado.modoAuth === 'signup' ? 'login' : 'signup';
+    atualizarModoAuthUI(estado.modoAuth);
+  });
+
+  document.querySelectorAll('#auth-view .auth-eye-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      alternarVisibilidadeSenhaUI(/** @type {HTMLElement} */ (btn));
+    });
   });
 
   document.getElementById('filtro-equipe-organizacao')?.addEventListener('change', async (event) => {
@@ -1119,18 +1136,13 @@ function vincularEventos() {
     }
   });
 
-  document.getElementById('tab-signup')?.addEventListener('click', () => {
-    estado.modoAuth = 'signup';
-    atualizarModoAuthUI('signup');
-  });
-
   document.getElementById('link-esqueci-senha')?.addEventListener('click', async (event) => {
     event.preventDefault();
     if (resetSenhaEmAndamento) return;
 
     const email = /** @type {HTMLInputElement | null} */ (document.getElementById('auth-email'))?.value.trim() || '';
     if (!email) {
-      definirMensagemAuth('Digite seu e-mail no campo acima e clique novamente.');
+      definirMensagemAuth('Digite seu e-mail no campo acima e clique novamente.', 'erro');
       return;
     }
 
@@ -1143,9 +1155,9 @@ function vincularEventos() {
 
     try {
       await enviarResetSenha(email);
-      definirMensagemAuth('Link de redefinição enviado para o seu e-mail.');
+      definirMensagemAuth('Link de redefinição enviado para o seu e-mail.', 'sucesso');
     } catch (erro) {
-      definirMensagemAuth('Erro ao enviar: ' + traduzirErroSupabase(erro));
+      definirMensagemAuth('Erro ao enviar: ' + traduzirErroSupabase(erro), 'erro');
     } finally {
       resetSenhaEmAndamento = false;
       if (link) {
@@ -1158,17 +1170,32 @@ function vincularEventos() {
     e.preventDefault();
     if (authEmAndamento) return;
 
-    const email = /** @type {HTMLInputElement} */ (document.getElementById('auth-email')).value.trim();
-    const password = /** @type {HTMLInputElement} */ (document.getElementById('auth-password')).value;
-    const submitBtn = /** @type {HTMLButtonElement | null} */ (document.getElementById('auth-submit'));
-    const textoOriginal = submitBtn ? submitBtn.innerText : '';
+    const nomeInput = /** @type {HTMLInputElement | null} */ (document.getElementById('auth-nome'));
+    const emailInput = /** @type {HTMLInputElement | null} */ (document.getElementById('auth-email'));
+    const passwordInput = /** @type {HTMLInputElement | null} */ (document.getElementById('auth-password'));
+    const confirmInput = /** @type {HTMLInputElement | null} */ (document.getElementById('auth-password-confirm'));
+
+    const nome = nomeInput?.value.trim() || '';
+    const email = emailInput?.value.trim() || '';
+    const password = passwordInput?.value || '';
+    const confirmPassword = confirmInput?.value || '';
+
+    if (estado.modoAuth === 'signup') {
+      if (!nome) {
+        definirMensagemAuth('Informe seu nome.', 'erro');
+        nomeInput?.focus();
+        return;
+      }
+      if (password !== confirmPassword) {
+        definirMensagemAuth('As senhas não coincidem.', 'erro');
+        confirmInput?.focus();
+        return;
+      }
+    }
 
     authEmAndamento = true;
-    if (submitBtn) {
-      submitBtn.disabled = true;
-      submitBtn.innerText = 'Processando...';
-    }
-    definirMensagemAuth('Processando...');
+    definirLoadingAuthUI(true);
+    definirMensagemAuth('');
 
     try {
       if (estado.modoAuth === 'login') {
@@ -1176,18 +1203,20 @@ function vincularEventos() {
         definirMensagemAuth('');
         if (data?.session) await aplicarSessao(data.session);
       } else {
-        await cadastrarComSenha(email, password);
-        definirMensagemAuth('Conta criada. Verifique seu e-mail se a confirmação estiver ativa.');
+        const data = await cadastrarComSenha(email, password, nome);
+        if (data?.session) {
+          definirMensagemAuth('');
+          await aplicarSessao(data.session);
+        } else {
+          definirMensagemAuth('Conta criada. Verifique seu e-mail se a confirmação estiver ativa.', 'sucesso');
+        }
       }
     } catch (erro) {
       const prefixo = estado.modoAuth === 'login' ? 'Erro ao entrar: ' : 'Erro ao cadastrar: ';
-      definirMensagemAuth(prefixo + traduzirErroSupabase(erro));
+      definirMensagemAuth(prefixo + traduzirErroSupabase(erro), 'erro');
     } finally {
       authEmAndamento = false;
-      if (submitBtn) {
-        submitBtn.disabled = false;
-        submitBtn.innerText = estado.modoAuth === 'login' ? 'Entrar' : (textoOriginal || 'Criar conta');
-      }
+      definirLoadingAuthUI(false);
     }
   });
 
@@ -2084,7 +2113,8 @@ async function iniciarApp() {
   try {
     obterClienteSupabase();
   } catch (erro) {
-    definirMensagemAuth(erro.message || 'Não foi possível carregar o cliente do Supabase.');
+    alternarVisaoAutenticada(false, { animarSplash: false, modoAuth: 'login' });
+    definirMensagemAuth(erro.message || 'Não foi possível carregar o cliente do Supabase.', 'erro');
     return;
   }
 
@@ -2096,7 +2126,8 @@ async function iniciarApp() {
     const sessaoInicial = await obterSessaoAtual();
     await aplicarSessao(sessaoInicial);
   } catch (erro) {
-    definirMensagemAuth('Erro ao verificar sessão: ' + traduzirErroSupabase(erro));
+    alternarVisaoAutenticada(false, { animarSplash: false, modoAuth: 'login' });
+    definirMensagemAuth('Erro ao verificar sessão: ' + traduzirErroSupabase(erro), 'erro');
   }
 
   bootSessaoConcluido = true;

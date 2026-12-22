@@ -275,3 +275,42 @@ test('traduzirErroSupabase traduz constraints da migration 006 (366 dias, tamanh
     /foto de perfil inválido/
   );
 });
+
+test('cadastrarComSenha envia options.data.nome_exibicao quando nome é informado', async () => {
+  const chamadasSignUp = [];
+  const windowAnterior = globalThis.window;
+
+  globalThis.window = {
+    localStorage: {},
+    supabase: {
+      createClient() {
+        return {
+          auth: {
+            async signUp(payload) {
+              chamadasSignUp.push(payload);
+              return { data: { user: { id: UUID_VALIDO } }, error: null };
+            }
+          }
+        };
+      }
+    }
+  };
+
+  try {
+    const mod = await import(`../js/supabaseClient.js?signup=${Date.now()}`);
+    await mod.cadastrarComSenha('novo@teste.com', '123456', '  João Silva  ');
+    await mod.cadastrarComSenha('semnome@teste.com', '123456', '   ');
+
+    assert.deepEqual(chamadasSignUp[0], {
+      email: 'novo@teste.com',
+      password: '123456',
+      options: { data: { nome_exibicao: 'João Silva' } }
+    });
+    assert.deepEqual(chamadasSignUp[1], {
+      email: 'semnome@teste.com',
+      password: '123456'
+    });
+  } finally {
+    globalThis.window = windowAnterior;
+  }
+});

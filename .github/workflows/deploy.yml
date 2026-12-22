@@ -64,7 +64,7 @@ jobs:
           rm -rf dist
           mkdir -p dist
           cp index.html manifest.json service-worker.js icon-*.png dist/
-          cp -r css js dist/
+          cp -r css js fonts dist/
 
       - name: Preparar artefato estático
         uses: actions/upload-pages-artifact@v3

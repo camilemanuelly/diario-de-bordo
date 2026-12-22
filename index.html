@@ -15,7 +15,7 @@
 <title>Diário de Bordo</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.min.js" integrity="sha384-xPlYsSCG/gQjLwknZeAPdZpraBh7KIZ+GVbdBo3yzz8sCINvO7Kj215CUGYANena" crossorigin="anonymous"></script>
 </head>
-<body>
+<body class="is-auth-screen">
 
 <div id="toast-container" role="region" aria-live="assertive" aria-label="Avisos do sistema"></div>
 
@@ -37,39 +37,189 @@
     </div>
   </div>
 
-  <section id="auth-view" class="auth-box">
-    <div class="auth-logo">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-        <circle cx="12" cy="4.5" r="2"/>
-        <line x1="12" y1="6.5" x2="12" y2="21"/>
-        <line x1="7" y1="10" x2="17" y2="10"/>
-        <path d="M4 14c0 4 3.6 7 8 7s8-3 8-7"/>
+  <section id="auth-view" class="auth-stage" data-state="splash" aria-label="Autenticação">
+    <div class="auth-splash-layer" aria-hidden="true"></div>
+
+    <div class="auth-brand-morph">
+      <div class="auth-brand-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="4.5" r="2"/>
+          <line x1="12" y1="6.5" x2="12" y2="21"/>
+          <line x1="7" y1="10" x2="17" y2="10"/>
+          <path d="M4 14c0 4 3.6 7 8 7s8-3 8-7"/>
+        </svg>
+      </div>
+      <span class="auth-brand-clip">
+        <span class="auth-brand-name">Diário de Bordo</span>
+      </span>
+    </div>
+
+    <button type="button" id="btn-voltar-login" class="auth-back-btn" aria-label="Voltar para o login" aria-hidden="true" tabindex="-1">
+      <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <polyline points="15 18 9 12 15 6"/>
       </svg>
+    </button>
+
+    <header class="auth-header">
+      <svg class="auth-waves-svg" viewBox="0 0 420 360" preserveAspectRatio="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="authWaveDark1" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#0f2854"/>
+            <stop offset="100%" stop-color="#1e3a8a"/>
+          </linearGradient>
+          <linearGradient id="authWaveDark2" x1="0%" y1="0%" x2="100%" y2="85%">
+            <stop offset="0%" stop-color="#1d4ed8"/>
+            <stop offset="65%" stop-color="#2563eb"/>
+            <stop offset="100%" stop-color="#6366f1"/>
+          </linearGradient>
+          <linearGradient id="authWaveDark3" x1="10%" y1="0%" x2="95%" y2="100%">
+            <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.72"/>
+            <stop offset="55%" stop-color="#3b82f6" stop-opacity="0.58"/>
+            <stop offset="100%" stop-color="#818cf8" stop-opacity="0.45"/>
+          </linearGradient>
+          <linearGradient id="authWaveDark4" x1="0%" y1="100%" x2="100%" y2="0%">
+            <stop offset="0%" stop-color="#7dd3fc" stop-opacity="0.4"/>
+            <stop offset="100%" stop-color="#a5b4fc" stop-opacity="0.12"/>
+          </linearGradient>
+
+          <linearGradient id="authWaveLight1" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#2563eb"/>
+            <stop offset="100%" stop-color="#3b82f6"/>
+          </linearGradient>
+          <linearGradient id="authWaveLight2" x1="0%" y1="0%" x2="100%" y2="90%">
+            <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.88"/>
+            <stop offset="100%" stop-color="#60a5fa" stop-opacity="0.82"/>
+          </linearGradient>
+          <linearGradient id="authWaveLight3" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#bae6fd" stop-opacity="0.55"/>
+            <stop offset="100%" stop-color="#c7d2fe" stop-opacity="0.42"/>
+          </linearGradient>
+          <linearGradient id="authWaveLight4" x1="0%" y1="100%" x2="100%" y2="0%">
+            <stop offset="0%" stop-color="#ffffff" stop-opacity="0.32"/>
+            <stop offset="100%" stop-color="#e0f2fe" stop-opacity="0.1"/>
+          </linearGradient>
+        </defs>
+
+        <g class="auth-waves-dark">
+          <path class="auth-wave-layer auth-wave-1" fill="url(#authWaveDark1)" d="M-20,58 C95,0 190,132 308,68 C372,34 415,62 450,50 L450,380 L-20,380 Z"/>
+          <path class="auth-wave-layer auth-wave-2" fill="url(#authWaveDark2)" d="M-20,124 C90,56 198,186 328,112 C386,78 422,108 450,94 L450,380 L-20,380 Z"/>
+          <path class="auth-wave-layer auth-wave-3" fill="url(#authWaveDark3)" d="M-20,188 C92,130 220,242 342,164 C396,130 426,158 450,148 L450,380 L-20,380 Z"/>
+          <path class="auth-wave-layer auth-wave-4" fill="url(#authWaveDark4)" d="M-20,154 C80,204 205,112 318,170 C384,204 422,174 450,164 L450,248 C376,264 252,208 142,250 C68,280 12,248 -20,236 Z"/>
+        </g>
+
+        <g class="auth-waves-light">
+          <path class="auth-wave-layer auth-wave-1" fill="url(#authWaveLight1)" d="M-20,58 C95,0 190,132 308,68 C372,34 415,62 450,50 L450,380 L-20,380 Z"/>
+          <path class="auth-wave-layer auth-wave-2" fill="url(#authWaveLight2)" d="M-20,124 C90,56 198,186 328,112 C386,78 422,108 450,94 L450,380 L-20,380 Z"/>
+          <path class="auth-wave-layer auth-wave-3" fill="url(#authWaveLight3)" d="M-20,188 C92,130 220,242 342,164 C396,130 426,158 450,148 L450,380 L-20,380 Z"/>
+          <path class="auth-wave-layer auth-wave-4" fill="url(#authWaveLight4)" d="M-20,154 C80,204 205,112 318,170 C384,204 422,174 450,164 L450,248 C376,264 252,208 142,250 C68,280 12,248 -20,236 Z"/>
+        </g>
+      </svg>
+
+      <div class="auth-signup-heading" aria-hidden="true">
+        <h1>Criar conta</h1>
+      </div>
+    </header>
+
+    <div class="auth-sheet">
+      <svg class="auth-sheet-curve-svg" viewBox="0 0 390 48" preserveAspectRatio="none" aria-hidden="true">
+        <path id="auth-sheet-curve-path" class="auth-sheet-curve-path" d="M0,36 C95,-6 245,54 390,14 L390,48 L0,48 Z"/>
+      </svg>
+
+      <div class="auth-sheet-body">
+        <form id="auth-form" class="auth-form">
+          <div class="auth-fields-stack">
+            <div class="auth-field-collapsible" id="auth-wrap-nome" aria-hidden="true">
+              <div>
+                <div class="auth-input-field">
+                  <svg class="auth-field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
+                    <circle cx="12" cy="7" r="4"/>
+                  </svg>
+                  <label for="auth-nome" class="sr-only">Nome</label>
+                  <input type="text" id="auth-nome" maxlength="120" placeholder="Nome" autocomplete="name" disabled>
+                </div>
+              </div>
+            </div>
+
+            <div class="auth-input-field">
+              <svg class="auth-field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="2" y="4" width="20" height="16" rx="2.5"/>
+                <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>
+              </svg>
+              <label for="auth-email" class="sr-only">E-mail</label>
+              <input type="email" id="auth-email" required placeholder="E-mail" autocomplete="email">
+            </div>
+
+            <div class="auth-input-field">
+              <svg class="auth-field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="11" width="18" height="11" rx="2.5"/>
+                <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+              </svg>
+              <label for="auth-password" class="sr-only">Senha</label>
+              <input type="password" id="auth-password" required minlength="6" placeholder="Senha" autocomplete="current-password">
+              <button type="button" class="auth-eye-btn" data-toggle-target="auth-password" aria-label="Exibir senha" aria-pressed="false" title="Exibir senha">
+                <svg class="icon-eye-open" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/>
+                  <circle cx="12" cy="12" r="3"/>
+                </svg>
+                <svg class="icon-eye-closed" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/>
+                  <path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/>
+                  <path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/>
+                  <line x1="2" y1="2" x2="22" y2="22"/>
+                </svg>
+              </button>
+            </div>
+
+            <div class="auth-field-collapsible" id="auth-wrap-password-confirm" aria-hidden="true">
+              <div>
+                <div class="auth-input-field">
+                  <svg class="auth-field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="3" y="11" width="18" height="11" rx="2.5"/>
+                    <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+                  </svg>
+                  <label for="auth-password-confirm" class="sr-only">Confirmar senha</label>
+                  <input type="password" id="auth-password-confirm" minlength="6" placeholder="Confirmar senha" autocomplete="new-password" disabled>
+                  <button type="button" class="auth-eye-btn" data-toggle-target="auth-password-confirm" aria-label="Exibir confirmação de senha" aria-pressed="false" title="Exibir senha" tabindex="-1">
+                    <svg class="icon-eye-open" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/>
+                      <circle cx="12" cy="12" r="3"/>
+                    </svg>
+                    <svg class="icon-eye-closed" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/>
+                      <path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/>
+                      <path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/>
+                      <line x1="2" y1="2" x2="22" y2="22"/>
+                    </svg>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <button type="submit" class="auth-submit-btn" id="auth-submit">
+            <span class="auth-btn-label-slot">
+              <span class="auth-btn-label auth-btn-label-login">Entrar</span>
+              <span class="auth-btn-label auth-btn-label-signup">Criar conta</span>
+            </span>
+            <span class="auth-btn-spinner" aria-hidden="true"></span>
+          </button>
+
+          <div class="auth-forgot-wrap" id="auth-forgot-wrap">
+            <div>
+              <a id="link-esqueci-senha" href="#" class="auth-forgot-link">Esqueci minha senha</a>
+            </div>
+          </div>
+
+          <div id="auth-msg" class="auth-msg" role="status" aria-live="polite"></div>
+        </form>
+
+        <footer class="auth-sheet-footer">
+          <span id="auth-footer-prompt">Não tem conta?</span>
+          <button type="button" id="btn-alternar-modo-auth" class="auth-footer-switch">Criar conta</button>
+        </footer>
+      </div>
     </div>
-
-    <h1 class="auth-title">Diário de Bordo</h1>
-    <p class="auth-subtitle">Acesse sua conta para registrar embarques, folgas e previsões</p>
-
-    <div class="auth-tabs" role="tablist" aria-label="Modo de acesso">
-      <button type="button" id="tab-login" class="btn-active-tab" role="tab" aria-selected="true" aria-controls="auth-form">Entrar</button>
-      <button type="button" id="tab-signup" class="btn-secondary" role="tab" aria-selected="false" aria-controls="auth-form">Criar conta</button>
-    </div>
-
-    <form id="auth-form" class="auth-stack">
-      <div class="auth-field">
-        <label for="auth-email">E-mail</label>
-        <input type="email" id="auth-email" required placeholder="nome@exemplo.com" autocomplete="email">
-      </div>
-      <div class="auth-field">
-        <label for="auth-password">Senha</label>
-        <input type="password" id="auth-password" required minlength="6" placeholder="Mínimo 6 caracteres" autocomplete="current-password">
-      </div>
-      <div class="auth-links">
-        <a id="link-esqueci-senha" href="#">Esqueci minha senha</a>
-      </div>
-      <button type="submit" class="auth-submit" id="auth-submit">Entrar</button>
-    </form>
-    <div id="auth-msg" class="auth-msg" role="status" aria-live="polite"></div>
   </section>
 
   <div id="app-view" class="is-hidden">
