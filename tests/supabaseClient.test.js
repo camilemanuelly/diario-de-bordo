@@ -156,3 +156,107 @@ test('enviarResetSenha envia redirectTo baseado na URL atual, escutarMudancaAuth
     }
   }
 });
+
+test('uploadAvatarUsuario faz upload antes de remover extensões antigas e não bloqueia se a limpeza falhar', async () => {
+  const operacoes = [];
+  let falharUpload = false;
+  let falharRemoveComExcecao = false;
+
+  const windowAnterior = globalThis.window;
+  const documentAnterior = globalThis.document;
+  const createImageBitmapAnterior = globalThis.createImageBitmap;
+
+  globalThis.createImageBitmap = async () => ({
+    width: 100,
+    height: 100,
+    close() {}
+  });
+
+  globalThis.document = {
+    createElement(tag) {
+      assert.equal(tag, 'canvas');
+      return {
+        width: 0,
+        height: 0,
+        getContext() {
+          return { drawImage() {} };
+        },
+        toBlob(cb, mime) {
+          cb({ size: 1024, type: mime });
+        }
+      };
+    }
+  };
+
+  globalThis.window = {
+    supabase: {
+      createClient() {
+        return {
+          storage: {
+            from(bucket) {
+              assert.equal(bucket, 'avatars');
+              return {
+                async upload(caminho, _blob, opts) {
+                  operacoes.push({ acao: 'upload', caminho, opts });
+                  if (falharUpload) {
+                    return { error: new Error('upload falhou') };
+                  }
+                  return { error: null };
+                },
+                async remove(caminhos) {
+                  operacoes.push({ acao: 'remove', caminhos });
+                  if (falharRemoveComExcecao) {
+                    throw new Error('erro na limpeza');
+                  }
+                  return { error: null };
+                }
+              };
+            }
+          }
+        };
+      }
+    }
+  };
+
+  try {
+    const mod = await import(`../js/supabaseClient.js?avatar=${Date.now()}`);
+    const arquivoWebp = { type: 'image/webp' };
+
+    // Caso 1: sucesso -> upload ocorre ANTES do remove
+    const caminho = await mod.uploadAvatarUsuario(UUID_VALIDO, arquivoWebp);
+    assert.equal(caminho, `${UUID_VALIDO}/avatar.webp`);
+    assert.deepEqual(
+      operacoes.map((op) => op.acao),
+      ['upload', 'remove']
+    );
+    assert.deepEqual(operacoes[1].caminhos, [
+      `${UUID_VALIDO}/avatar.png`,
+      `${UUID_VALIDO}/avatar.jpg`,
+      `${UUID_VALIDO}/avatar.jpeg`
+    ]);
+
+    // Caso 2: falha no upload -> não remove extensões antigas
+    operacoes.length = 0;
+    falharUpload = true;
+    await assert.rejects(() => mod.uploadAvatarUsuario(UUID_VALIDO, arquivoWebp), /upload falhou/);
+    assert.deepEqual(
+      operacoes.map((op) => op.acao),
+      ['upload']
+    );
+
+    // Caso 3: erro na limpeza após upload bem-sucedido -> não bloqueia retorno
+    operacoes.length = 0;
+    falharUpload = false;
+    falharRemoveComExcecao = true;
+    const caminhoAposErroLimpeza = await mod.uploadAvatarUsuario(UUID_VALIDO, arquivoWebp);
+    assert.equal(caminhoAposErroLimpeza, `${UUID_VALIDO}/avatar.webp`);
+    assert.deepEqual(
+      operacoes.map((op) => op.acao),
+      ['upload', 'remove']
+    );
+  } finally {
+    globalThis.window = windowAnterior;
+    globalThis.document = documentAnterior;
+    globalThis.createImageBitmap = createImageBitmapAnterior;
+  }
+});

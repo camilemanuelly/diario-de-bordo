@@ -335,14 +335,6 @@ export async function uploadAvatarUsuario(userId, arquivo) {
   }
   const caminhoArquivo = `${userId}/avatar.${imagemPronta.ext}`;
 
-  const candidatosAntigos = ['png', 'jpg', 'jpeg', 'webp']
-    .filter((ext) => ext !== imagemPronta.ext)
-    .map((ext) => `${userId}/avatar.${ext}`);
-
-  if (candidatosAntigos.length > 0) {
-    await sb.storage.from('avatars').remove(candidatosAntigos);
-  }
-
   const { error: uploadError } = await sb.storage
     .from('avatars')
     .upload(caminhoArquivo, imagemPronta.blob, {
@@ -351,6 +343,24 @@ export async function uploadAvatarUsuario(userId, arquivo) {
     });
 
   if (uploadError) throw uploadError;
+
+  const candidatosAntigos = ['png', 'jpg', 'jpeg', 'webp']
+    .filter((ext) => ext !== imagemPronta.ext)
+    .map((ext) => `${userId}/avatar.${ext}`);
+
+  if (candidatosAntigos.length > 0) {
+    try {
+      const { error: removeError } = await sb.storage
+        .from('avatars')
+        .remove(candidatosAntigos);
+      if (removeError) {
+        console.warn('[Avatar] Falha ao remover extensões antigas do avatar:', removeError);
+      }
+    } catch (erroLimpeza) {
+      console.warn('[Avatar] Erro ao limpar extensões antigas do avatar:', erroLimpeza);
+    }
+  }
+
   return caminhoArquivo;
 }
 

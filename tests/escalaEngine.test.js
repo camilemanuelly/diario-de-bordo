@@ -725,3 +725,42 @@ test('Regressão: calcularRadarFrota ignora futuros, consolida por user_id e res
   );
   assert.equal(radar.totalAtestadosAtivos, 2);
 });
+
+test('Regressão: Continuo trabalhando hoje no dia 4 de 10 mantém projeção normal dos dias restantes', () => {
+  // Cenário A: 4 dias de Embarque registrados (01..04) e confirmação em hojeIso = 04/11
+  const resRegistradoAteHoje = gerarMapaCalendarioEPrevisao({
+    registros: [
+      { id: 1, tipo: 'Embarque', data_inicio: '2026-11-01', data_fim: '2026-11-04' }
+    ],
+    regraEscala: { diasTrab: 10, diasFolg: 5 },
+    hojeIso: '2026-11-04',
+    continuaTrabalhandoHoje: '2026-11-04'
+  });
+
+  assert.equal(resRegistradoAteHoje.previsao.inicioProximaFolga, '2026-11-11');
+  assert.equal(resRegistradoAteHoje.previsao.fimProximaFolga, '2026-11-15');
+  assert.equal(resRegistradoAteHoje.previsao.retornoAoTrabalho, '2026-11-16');
+  assert.equal(resRegistradoAteHoje.previsao.diasParaFolga, 7);
+  assert.equal(resRegistradoAteHoje.mapaDias['2026-11-05']?.tipo, 'PrevTrabalho');
+  assert.equal(resRegistradoAteHoje.mapaDias['2026-11-10']?.tipo, 'PrevTrabalho');
+  assert.equal(resRegistradoAteHoje.mapaDias['2026-11-11']?.tipo, 'PrevFolga');
+
+  // Cenário B: 3 dias de Embarque registrados (01..03) e confirmação em hojeIso = 04/11 (dia 4 de 10)
+  const resAssumindoDia4 = gerarMapaCalendarioEPrevisao({
+    registros: [
+      { id: 2, tipo: 'Embarque', data_inicio: '2026-11-01', data_fim: '2026-11-03' }
+    ],
+    regraEscala: { diasTrab: 10, diasFolg: 5 },
+    hojeIso: '2026-11-04',
+    continuaTrabalhandoHoje: '2026-11-04'
+  });
+
+  assert.equal(resAssumindoDia4.mapaDias['2026-11-04']?.tipo, 'Embarque');
+  assert.equal(resAssumindoDia4.mapaDias['2026-11-04']?.real, true);
+  assert.equal(resAssumindoDia4.previsao.inicioProximaFolga, '2026-11-11');
+  assert.equal(resAssumindoDia4.previsao.fimProximaFolga, '2026-11-15');
+  assert.equal(resAssumindoDia4.previsao.retornoAoTrabalho, '2026-11-16');
+  assert.equal(resAssumindoDia4.mapaDias['2026-11-05']?.tipo, 'PrevTrabalho');
+  assert.equal(resAssumindoDia4.mapaDias['2026-11-10']?.tipo, 'PrevTrabalho');
+  assert.equal(resAssumindoDia4.mapaDias['2026-11-11']?.tipo, 'PrevFolga');
+});

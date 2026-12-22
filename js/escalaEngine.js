@@ -447,6 +447,7 @@ export function gerarMapaCalendarioEPrevisao({
   let retornoAoTrabalho = null;
   /** @type {'Embarque' | 'Porto' | 'Folga' | null} */
   let tipoUltimo = null;
+  let diasOperacaoJaCumpridos = 0;
 
   if (ultimaDataReal) {
     tipoUltimo = linhaDoTempo.get(ultimaDataReal)?.estadoOperacionalBase || null;
@@ -520,7 +521,7 @@ export function gerarMapaCalendarioEPrevisao({
         proxCursor.setUTCDate(proxCursor.getUTCDate() + 1);
       }
     } else if (tipoUltimo) {
-      let diasOperacaoJaCumpridos = 0;
+      diasOperacaoJaCumpridos = 0;
       const cursor = parseISODateLocal(ultimaDataReal);
 
       for (let guard = 0; guard < 3660; guard++) {
@@ -598,34 +599,41 @@ export function gerarMapaCalendarioEPrevisao({
         const jaTemReal = mapa.has(isoT) && Boolean(mapa.get(isoT)?.real);
         if (!jaTemReal) {
           mapa.set(isoT, { tipo: tipoOperacionalRef, real: true, registro: null });
+          diasOperacaoJaCumpridos++;
         }
       }
       cursorTrab.setUTCDate(cursorTrab.getUTCDate() + 1);
       guardaTrab++;
     }
 
-    const amanhaDate = parseISODateLocal(hojeIso);
-    amanhaDate.setUTCDate(amanhaDate.getUTCDate() + 1);
-    const amanhaIso = formatISODateLocal(amanhaDate);
+    const cicloTrabalhoAtingido =
+      diasOperacaoJaCumpridos >= diasTrab ||
+      Boolean(previsaoInicioFolga && previsaoInicioFolga <= hojeIso);
 
-    for (const [chave, val] of mapa.entries()) {
-      if (!val.real && chave >= amanhaIso) {
-        mapa.delete(chave);
-      }
-    }
+    if (cicloTrabalhoAtingido) {
+      const amanhaDate = parseISODateLocal(hojeIso);
+      amanhaDate.setUTCDate(amanhaDate.getUTCDate() + 1);
+      const amanhaIso = formatISODateLocal(amanhaDate);
 
-    previsaoInicioFolga = amanhaIso;
-    const folgaCursor = new Date(amanhaDate.getTime());
-    for (let f = 0; f < diasFolg; f++) {
-      const isoF = formatISODateLocal(folgaCursor);
-      const temRegistroRealF = mapa.has(isoF) && Boolean(mapa.get(isoF)?.real);
-      if (!temRegistroRealF) {
-        mapa.set(isoF, { tipo: 'PrevFolga', real: false, registro: null });
+      for (const [chave, val] of mapa.entries()) {
+        if (!val.real && chave >= amanhaIso) {
+          mapa.delete(chave);
+        }
       }
-      previsaoFimFolga = isoF;
-      folgaCursor.setUTCDate(folgaCursor.getUTCDate() + 1);
+
+      previsaoInicioFolga = amanhaIso;
+      const folgaCursor = new Date(amanhaDate.getTime());
+      for (let f = 0; f < diasFolg; f++) {
+        const isoF = formatISODateLocal(folgaCursor);
+        const temRegistroRealF = mapa.has(isoF) && Boolean(mapa.get(isoF)?.real);
+        if (!temRegistroRealF) {
+          mapa.set(isoF, { tipo: 'PrevFolga', real: false, registro: null });
+        }
+        previsaoFimFolga = isoF;
+        folgaCursor.setUTCDate(folgaCursor.getUTCDate() + 1);
+      }
+      retornoAoTrabalho = formatISODateLocal(folgaCursor);
     }
-    retornoAoTrabalho = formatISODateLocal(folgaCursor);
   }
 
   /** @type {Record<string, DiaCalendarioUI>} */

@@ -676,6 +676,7 @@ async function aplicarSessaoInterno(session) {
       dispararSync();
     }
   } else {
+    abortarCicloSincronizacao();
     estado.perfilAtual = null;
     estado.registrosCache = [];
     estado.errosNegocioFila = [];
