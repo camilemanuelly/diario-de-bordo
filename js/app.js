@@ -18,6 +18,7 @@ import {
   lerContinuaTrabalhandoHoje,
   lerFlagStorage,
   limparTodosCachesLocais,
+  limparTokensAuthSupabaseLocal,
   marcarAvisoFolgaVistoHoje,
   salvarContinuaTrabalhandoHoje
 } from './storageCache.js';
@@ -35,6 +36,7 @@ import {
   obterClienteSupabase,
   obterSessaoAtual,
   sairDaConta,
+  sairDaContaLocal,
   traduzirErroSupabase,
   uploadAvatarUsuario,
   listarEscalasFrota,
@@ -44,6 +46,7 @@ import {
 } from './supabaseClient.js';
 
 import {
+  abrirFormularioSecaoUI,
   abrirModalEdicaoRegistroUI,
   abrirModalNovoRegistroUI,
   alternarFormularioSecao,
@@ -76,15 +79,22 @@ import {
   substituirEscalasUsuarioLocal,
   limparDadosUsuarioLocal,
   obterTodasMutacoesFila,
+  removerDaFila,
   removerEscalaLocal,
   removerMutacoesPorAlvo,
-  resetarStatusProcessando,
+  recolocarItemFilaPendente,
   enfileirarMutacao,
   contarPendenciasSync,
   limparBancoLocal
 } from './indexedDB.js';
 
-import { dispararSync, inicializarSyncEngine } from './syncEngine.js';
+import {
+  abortarCicloSincronizacao,
+  dispararSync,
+  executarComLockSyncExclusivo,
+  inicializarSyncEngine,
+  recuperarItensProcessandoComLock
+} from './syncEngine.js';
 
 import { migrarLocalStorageParaIndexedDB } from './migracao.js';
 
@@ -94,6 +104,8 @@ const estado = {
   perfilAtual: null,
   /** @type {import('./escalaEngine.js').RegistroEscala[]} */
   registrosCache: [],
+  /** @type {Record<string, any>[]} */
+  errosNegocioFila: [],
   vinculosGestao: /** @type {any[]} */ ([]),
   escalasFrotaCache: /** @type {any[]} */ ([]),
   equipeOrganizacaoCache: /** @type {import('./supabaseClient.js').MembroEquipe[]} */ ([]),
@@ -107,6 +119,7 @@ const estado = {
 };
 
 let avisoSessaoExpiradaExibido = false;
+let bootSessaoConcluido = false;
 
 function obterRegraAtiva() {
   const inputTrab = /** @type {HTMLInputElement | null} */ (document.getElementById('input-dias-trabalho'));
@@ -183,18 +196,103 @@ function sincronizarConsentimentoExtensaoModal() {
   });
 }
 
+async function sincronizarErrosNegocioFila() {
+  if (!estado.usuarioAtual) {
+    estado.errosNegocioFila = [];
+    atualizarBannerConflitos();
+    return;
+  }
+
+  try {
+    const fila = await obterTodasMutacoesFila();
+    estado.errosNegocioFila = fila.filter((item) => item.status === 'erro_negocio');
+  } catch {
+    estado.errosNegocioFila = [];
+  }
+  atualizarBannerConflitos();
+}
+
 function atualizarBannerConflitos() {
   const banner = document.getElementById('conflito-sync-banner');
+  const titulo = document.getElementById('conflito-sync-titulo');
   const texto = document.getElementById('conflito-sync-texto');
+  const btnResolver = /** @type {HTMLButtonElement | null} */ (document.getElementById('btn-resolver-conflito-topo'));
+  const btnDescartar = /** @type {HTMLButtonElement | null} */ (document.getElementById('btn-descartar-conflito-topo'));
   if (!banner || !texto) return;
 
-  const conflitos = estado.registrosCache.filter((r) => Boolean(r.erroNegocio));
-  if (conflitos.length > 0 && estado.usuarioAtual) {
-    texto.textContent = `${conflitos.length} lançamento(s) recusado(s) pelo servidor por sobreposição de datas e aguardando ajuste.`;
-    banner.style.display = 'block';
-  } else {
+  if (!estado.usuarioAtual) {
     banner.style.display = 'none';
+    return;
   }
+
+  const conflitosEscala = estado.registrosCache.filter((r) => Boolean(r.erroNegocio));
+  const errosPerfil = estado.errosNegocioFila.filter((item) => item.tabela === 'perfis');
+  const errosDelete = estado.errosNegocioFila.filter(
+    (item) => item.tabela === 'escalas' && item.operacao === 'DELETE'
+  );
+
+  if (conflitosEscala.length > 0) {
+    if (titulo) titulo.textContent = 'Conflito de sincronização pendente';
+    texto.textContent = `${conflitosEscala.length} lançamento(s) recusado(s) pelo servidor e aguardando ajuste.`;
+    if (btnResolver) {
+      btnResolver.textContent = 'Resolver conflito agora';
+      btnResolver.dataset.tipoConflito = 'escala';
+      delete btnResolver.dataset.queueId;
+      btnResolver.style.display = '';
+    }
+    if (btnDescartar) {
+      btnDescartar.textContent = 'Descartar alteração';
+      btnDescartar.dataset.tipoConflito = 'escala';
+      delete btnDescartar.dataset.queueId;
+      btnDescartar.style.display = '';
+    }
+    banner.style.display = 'block';
+    return;
+  }
+
+  if (errosPerfil.length > 0) {
+    const erroPerfil = errosPerfil[0];
+    const detalhe = erroPerfil?.ultimoErro ? ` (${erroPerfil.ultimoErro})` : '';
+    if (titulo) titulo.textContent = 'Erro ao sincronizar perfil';
+    texto.textContent = `A atualização do seu perfil foi recusada pelo servidor${detalhe}. Corrija os dados ou descarte a alteração local.`;
+    if (btnResolver) {
+      btnResolver.textContent = 'Editar perfil e reenviar';
+      btnResolver.dataset.tipoConflito = 'perfil';
+      btnResolver.dataset.queueId = String(erroPerfil.id ?? '');
+      btnResolver.style.display = '';
+    }
+    if (btnDescartar) {
+      btnDescartar.textContent = 'Descartar alteração do perfil';
+      btnDescartar.dataset.tipoConflito = 'perfil';
+      btnDescartar.dataset.queueId = String(erroPerfil.id ?? '');
+      btnDescartar.style.display = '';
+    }
+    banner.style.display = 'block';
+    return;
+  }
+
+  if (errosDelete.length > 0) {
+    const erroDelete = errosDelete[0];
+    const detalhe = erroDelete?.ultimoErro ? ` (${erroDelete.ultimoErro})` : '';
+    if (titulo) titulo.textContent = 'Erro ao excluir lançamento no servidor';
+    texto.textContent = `${errosDelete.length} exclusão(ões) de escala recusada(s) pelo servidor${detalhe}. Você pode tentar excluir novamente ou restaurar o registro.`;
+    if (btnResolver) {
+      btnResolver.textContent = 'Tentar excluir novamente';
+      btnResolver.dataset.tipoConflito = 'delete';
+      btnResolver.dataset.queueId = String(erroDelete.id ?? '');
+      btnResolver.style.display = '';
+    }
+    if (btnDescartar) {
+      btnDescartar.textContent = 'Descartar exclusão e restaurar';
+      btnDescartar.dataset.tipoConflito = 'delete';
+      btnDescartar.dataset.queueId = String(erroDelete.id ?? '');
+      btnDescartar.style.display = '';
+    }
+    banner.style.display = 'block';
+    return;
+  }
+
+  banner.style.display = 'none';
 }
 
 function atualizarTelasDeEscala() {
@@ -284,9 +382,11 @@ function reconciliarEscalas({ escalasServidor, escalasLocais, filaPendente }) {
 
 async function atualizarAvatarAssinadoPerfil() {
   const ref = estado.perfilAtual?.avatar_url;
-  if (!ref || !navigator.onLine) return;
+  const userId = estado.usuarioAtual?.id;
+  if (!ref || !userId || !navigator.onLine) return;
 
   const urlAssinada = await obterUrlAssinadaAvatar(ref);
+  if (estado.usuarioAtual?.id !== userId) return;
   if (urlAssinada && estado.perfilAtual?.avatar_url === ref) {
     renderizarPerfilUI({
       perfil: estado.perfilAtual,
@@ -302,6 +402,7 @@ async function carregarPerfilApp() {
 
   try {
     const perfilLocal = await obterPerfilLocal(userId);
+    if (estado.usuarioAtual?.id !== userId) return;
     if (perfilLocal) {
       estado.perfilAtual = perfilLocal;
       renderizarPerfilUI({ perfil: estado.perfilAtual, usuario: estado.usuarioAtual });
@@ -318,20 +419,24 @@ async function carregarPerfilApp() {
 
   try {
     const fila = await obterTodasMutacoesFila();
+    if (estado.usuarioAtual?.id !== userId) return;
     const temUpdatePendente = fila.some(
       (item) => item.tabela === 'perfis' && item.operacao === 'UPDATE'
     );
     if (temUpdatePendente) return;
 
     const perfilServidor = await buscarOuCriarPerfil(estado.usuarioAtual);
+    if (estado.usuarioAtual?.id !== userId) return;
     if (perfilServidor) {
       estado.perfilAtual = perfilServidor;
       await salvarPerfilLocal(userId, perfilServidor);
+      if (estado.usuarioAtual?.id !== userId) return;
       atualizarBannerOffline({ ativo: !navigator.onLine });
       renderizarPerfilUI({ perfil: estado.perfilAtual, usuario: estado.usuarioAtual });
       await atualizarAvatarAssinadoPerfil();
     }
   } catch (erro) {
+    if (estado.usuarioAtual?.id !== userId) return;
     console.warn('[Perfil] Revalidação remota falhou:', erro);
     atualizarBannerOffline({ ativo: true });
   }
@@ -355,6 +460,7 @@ async function carregarEscalasApp(opcoes = { renderLocalPrimeiro: true }) {
     if (opcoes.renderLocalPrimeiro) {
       try {
         escalasLocais = /** @type {any[]} */ ((await obterEscalasLocais(userId)) || []);
+        if (estado.usuarioAtual?.id !== userId) return;
         estado.registrosCache = escalasLocais;
         atualizarTelasDeEscala();
       } catch (erroIdb) {
@@ -371,10 +477,16 @@ async function carregarEscalasApp(opcoes = { renderLocalPrimeiro: true }) {
     try {
       if (escalasLocais.length === 0) {
         escalasLocais = /** @type {any[]} */ ((await obterEscalasLocais(userId)) || []);
+        if (estado.usuarioAtual?.id !== userId) return;
       }
 
       const escalasServidor = await listarEscalasUsuario();
+      if (estado.usuarioAtual?.id !== userId) return;
+
       const filaPendente = await obterTodasMutacoesFila();
+      if (estado.usuarioAtual?.id !== userId) return;
+
+      estado.errosNegocioFila = filaPendente.filter((item) => item.status === 'erro_negocio');
 
       const escalasReconciliadas = reconciliarEscalas({
         escalasServidor,
@@ -384,10 +496,12 @@ async function carregarEscalasApp(opcoes = { renderLocalPrimeiro: true }) {
 
       estado.registrosCache = escalasReconciliadas;
       await substituirEscalasUsuarioLocal(userId, escalasReconciliadas);
+      if (estado.usuarioAtual?.id !== userId) return;
 
       atualizarBannerOffline({ ativo: !navigator.onLine });
       atualizarTelasDeEscala();
     } catch (erro) {
+      if (estado.usuarioAtual?.id !== userId) return;
       console.warn('[Escalas] Revalidação remota falhou:', erro);
       atualizarBannerOffline({ ativo: true });
       atualizarTelasDeEscala();
@@ -396,7 +510,9 @@ async function carregarEscalasApp(opcoes = { renderLocalPrimeiro: true }) {
     carregandoEscalas = false;
     if (recarregarPendente) {
       recarregarPendente = false;
-      await carregarEscalasApp({ renderLocalPrimeiro: false });
+      if (estado.usuarioAtual) {
+        await carregarEscalasApp({ renderLocalPrimeiro: false });
+      }
     }
   }
 }
@@ -425,6 +541,7 @@ async function carregarEquipeApp() {
     return;
   }
 
+  const userId = estado.usuarioAtual.id;
   const vinculoAdmin = estado.vinculosGestao.find((v) => v.papel === 'admin_org');
   if (!vinculoAdmin) {
     estado.equipeOrganizacaoCache = [];
@@ -434,9 +551,12 @@ async function carregarEquipeApp() {
 
   try {
     alternarPainelEquipeUI(true, vinculoAdmin.organizacoes?.nome || 'Organização');
-    estado.equipeOrganizacaoCache = await listarMembrosEquipe(vinculoAdmin.organizacao_id);
+    const membros = await listarMembrosEquipe(vinculoAdmin.organizacao_id);
+    if (estado.usuarioAtual?.id !== userId) return;
+    estado.equipeOrganizacaoCache = membros;
     atualizarTabelaEquipeComFiltro();
   } catch (erro) {
+    if (estado.usuarioAtual?.id !== userId) return;
     console.warn('[Admin] Falha ao carregar equipe da organização:', erro);
   }
 }
@@ -450,6 +570,8 @@ async function carregarFrotaApp() {
     return;
   }
 
+  const userId = estado.usuarioAtual.id;
+
   if (!navigator.onLine) {
     if (estado.vinculosGestao.length > 0) {
       alternarPainelFrotaUI(true);
@@ -459,7 +581,8 @@ async function carregarFrotaApp() {
   }
 
   try {
-    const vinculos = await obterVinculosGestaoUsuario(estado.usuarioAtual.id);
+    const vinculos = await obterVinculosGestaoUsuario(userId);
+    if (estado.usuarioAtual?.id !== userId) return;
     estado.vinculosGestao = vinculos;
 
     if (vinculos.length === 0) {
@@ -482,10 +605,13 @@ async function carregarFrotaApp() {
       .join(' | ');
 
     alternarPainelFrotaUI(true, resumo);
-    estado.escalasFrotaCache = await listarEscalasFrota();
+    const escalasFrota = await listarEscalasFrota();
+    if (estado.usuarioAtual?.id !== userId) return;
+    estado.escalasFrotaCache = escalasFrota;
     atualizarTabelaFrotaComFiltros(false);
     await carregarEquipeApp();
   } catch (erro) {
+    if (estado.usuarioAtual?.id !== userId) return;
     console.warn('[Frota] Falha ao carregar visão da frota:', erro);
     if (estado.vinculosGestao.length > 0) {
       atualizarTabelaFrotaComFiltros(true);
@@ -530,7 +656,7 @@ async function aplicarSessaoInterno(session) {
     }
 
     try {
-      const resetados = await resetarStatusProcessando();
+      const resetados = await recuperarItensProcessandoComLock();
       if (resetados > 0) {
         console.info(`[SyncEngine] ${resetados} item(ns) resetados para 'pendente' no boot.`);
       }
@@ -541,13 +667,15 @@ async function aplicarSessaoInterno(session) {
     await carregarPerfilApp();
     await carregarEscalasApp();
     await carregarFrotaApp();
+    await sincronizarErrosNegocioFila();
 
-    if (navigator.onLine) {
+    if (bootSessaoConcluido && navigator.onLine) {
       dispararSync();
     }
   } else {
     estado.perfilAtual = null;
     estado.registrosCache = [];
+    estado.errosNegocioFila = [];
     estado.vinculosGestao = [];
     estado.escalasFrotaCache = [];
     estado.equipeOrganizacaoCache = [];
@@ -733,11 +861,116 @@ async function confirmarTrabalhoAteHoje() {
 }
 
 function vincularEventos() {
-  document.getElementById('btn-resolver-conflito-topo')?.addEventListener('click', () => {
+  document.getElementById('btn-resolver-conflito-topo')?.addEventListener('click', async (event) => {
+    const btn = /** @type {HTMLButtonElement | null} */ (event.currentTarget);
+    const tipoConflito = btn?.dataset.tipoConflito || 'escala';
+    const queueId = Number(btn?.dataset.queueId || 0);
+
+    if (tipoConflito === 'perfil') {
+      abrirFormularioSecaoUI('perfil');
+      mostrarToast({
+        titulo: 'Revise seu perfil',
+        mensagem: 'Ajuste os dados inválidos no formulário de perfil e clique em "Salvar perfil" para reenviar.',
+        tipo: 'info'
+      });
+      return;
+    }
+
+    if (tipoConflito === 'delete') {
+      if (!Number.isFinite(queueId) || queueId <= 0) return;
+      try {
+        await recolocarItemFilaPendente(queueId);
+        await sincronizarErrosNegocioFila();
+        dispararSync();
+      } catch (erro) {
+        mostrarToast({
+          titulo: 'Falha ao reenfileirar exclusão',
+          mensagem: traduzirErroSupabase(erro, 'Não foi possível reenviar a exclusão.')
+        });
+      }
+      return;
+    }
+
     const primeiroConflito = estado.registrosCache.find((r) => Boolean(r.erroNegocio));
     if (primeiroConflito) {
       abrirModalEdicaoRegistroUI(primeiroConflito, {
         onAtualizarModal: sincronizarConsentimentoExtensaoModal
+      });
+    }
+  });
+
+  document.getElementById('btn-descartar-conflito-topo')?.addEventListener('click', async (event) => {
+    if (!estado.usuarioAtual) return;
+    const userId = estado.usuarioAtual.id;
+    const btn = /** @type {HTMLButtonElement | null} */ (event.currentTarget);
+    const tipoConflito = btn?.dataset.tipoConflito || 'escala';
+    const queueId = Number(btn?.dataset.queueId || 0);
+
+    try {
+      if (tipoConflito === 'perfil') {
+        if (Number.isFinite(queueId) && queueId > 0) {
+          await removerDaFila(queueId);
+        }
+        await removerMutacoesPorAlvo('perfis', userId);
+        await sincronizarErrosNegocioFila();
+        await carregarPerfilApp();
+        mostrarToast({
+          titulo: 'Alteração de perfil descartada',
+          mensagem: 'Os dados de perfil foram restaurados a partir do servidor.',
+          tipo: 'info'
+        });
+        return;
+      }
+
+      if (tipoConflito === 'delete') {
+        if (Number.isFinite(queueId) && queueId > 0) {
+          await removerDaFila(queueId);
+        }
+        await sincronizarErrosNegocioFila();
+        await carregarEscalasApp({ renderLocalPrimeiro: false });
+        mostrarToast({
+          titulo: 'Exclusão descartada',
+          mensagem: 'O lançamento foi restaurado a partir do servidor.',
+          tipo: 'info'
+        });
+        return;
+      }
+
+      const primeiroConflito = estado.registrosCache.find((r) => Boolean(r.erroNegocio));
+      if (!primeiroConflito) return;
+
+      const idAlvo = primeiroConflito.id;
+      const isTemp = typeof idAlvo === 'string' && idAlvo.startsWith('temp_');
+      await removerMutacoesPorAlvo('escalas', idAlvo);
+
+      if (isTemp) {
+        estado.registrosCache = estado.registrosCache.filter((r) => String(r.id) !== String(idAlvo));
+        await removerEscalaLocal(idAlvo);
+        await sincronizarErrosNegocioFila();
+        atualizarTelasDeEscala();
+      } else {
+        const semErro = {
+          ...primeiroConflito,
+          sincronizado: true,
+          erroNegocio: false,
+          motivoErroNegocio: null
+        };
+        const idx = estado.registrosCache.findIndex((r) => String(r.id) === String(idAlvo));
+        if (idx >= 0) estado.registrosCache[idx] = semErro;
+        await salvarEscalasLocais(userId, [semErro], true);
+        await sincronizarErrosNegocioFila();
+        await carregarEscalasApp({ renderLocalPrimeiro: false });
+      }
+
+      mostrarToast({
+        titulo: 'Alteração descartada',
+        mensagem: 'O lançamento com conflito foi descartado.',
+        tipo: 'info'
+      });
+    } catch (erro) {
+      mostrarToast({
+        titulo: 'Falha ao descartar conflito',
+        mensagem: traduzirErroSupabase(erro, 'Não foi possível descartar a alteração com erro.')
       });
     }
   });
@@ -907,12 +1140,32 @@ function vincularEventos() {
         }
       }
 
-      await limparBancoLocal();
-      limparTodosCachesLocais(userId);
+      // Cancela timerRetry, invalida geração de sessão em voo e aguarda lock antes de limpar IDB
+      await executarComLockSyncExclusivo(
+        async () => {
+          await limparBancoLocal();
+        },
+        { abortarSyncAtual: true, timeoutMs: 3000 }
+      );
+
+      let signOutConcluido = false;
       await Promise.race([
-        sairDaConta().catch(() => {}),
+        sairDaConta()
+          .then(() => {
+            signOutConcluido = true;
+          })
+          .catch(async () => {
+            await sairDaContaLocal().catch(() => {});
+            signOutConcluido = true;
+          }),
         new Promise((resolve) => setTimeout(resolve, 2000))
       ]);
+      if (!signOutConcluido) {
+        await sairDaContaLocal().catch(() => {});
+      }
+
+      limparTodosCachesLocais(userId);
+      limparTokensAuthSupabaseLocal();
       await aplicarSessao(null);
       mostrarToast({
         titulo: 'Sessão encerrada',
@@ -921,8 +1174,11 @@ function vincularEventos() {
       });
     } catch (erro) {
       console.error('[Logout] Erro durante o encerramento seguro de sessão:', erro);
+      abortarCicloSincronizacao();
       await limparBancoLocal().catch(() => {});
+      await sairDaContaLocal().catch(() => {});
       limparTodosCachesLocais(userId);
+      limparTokensAuthSupabaseLocal();
       await aplicarSessao(null);
       mostrarToast({
         titulo: 'Sessão encerrada localmente',
@@ -1396,13 +1652,10 @@ function vincularEventos() {
         estado.registrosCache = [];
         fecharModalRegistroUI((estado.perfilAtual?.embarcacao || '').trim());
         await carregarEscalasApp({ renderLocalPrimeiro: false });
+        await sincronizarErrosNegocioFila();
       };
 
-      if (typeof navigator !== 'undefined' && 'locks' in navigator && navigator.locks) {
-        await navigator.locks.request('diario_bordo_sync_lock', tarefa);
-      } else {
-        await tarefa();
-      }
+      await executarComLockSyncExclusivo(tarefa, { timeoutMs: 5000 });
     };
 
     try {
@@ -1418,12 +1671,18 @@ function vincularEventos() {
 
   window.addEventListener('sync:concluido', async (evento) => {
     if (!estado.usuarioAtual) return;
-    const { interrompidoPorRede } = /** @type {CustomEvent} */ (evento).detail || {};
+    const {
+      interrompidoPorRede,
+      sincronizados = 0,
+      pullExplicito = false
+    } = /** @type {CustomEvent} */ (evento).detail || {};
     if (interrompidoPorRede) return;
+    if (sincronizados <= 0 && !pullExplicito) return;
 
     await carregarPerfilApp();
     await carregarEscalasApp({ renderLocalPrimeiro: false });
     await carregarFrotaApp();
+    await sincronizarErrosNegocioFila();
   });
 
   window.addEventListener('sync:sessao_expirada', () => {
@@ -1450,17 +1709,26 @@ function vincularEventos() {
 
   window.addEventListener('sync:erro_negocio', async (evento) => {
     const { item, erro } = /** @type {CustomEvent} */ (evento).detail || {};
-    const mensagem = traduzirErroSupabase(
-      erro,
-      'Já existe um registro de Porto, Embarque ou Folga nessas datas. Ajuste o período ou edite o lançamento existente.'
-    );
+    const mensagemPadrao =
+      item?.tabela === 'perfis'
+        ? 'Não foi possível sincronizar a atualização do seu perfil. Revise os dados ou descarte a alteração.'
+        : item?.operacao === 'DELETE'
+          ? 'Não foi possível excluir este lançamento no servidor. Tente novamente ou restaure o registro.'
+          : 'Já existe um registro de Porto, Embarque ou Folga nessas datas. Ajuste o período ou edite o lançamento existente.';
+
+    const mensagem = traduzirErroSupabase(erro, mensagemPadrao);
 
     mostrarToast({
-      titulo: 'Conflito na sincronização',
+      titulo:
+        item?.tabela === 'perfis'
+          ? 'Erro ao sincronizar perfil'
+          : item?.operacao === 'DELETE'
+            ? 'Erro ao excluir no servidor'
+            : 'Conflito na sincronização',
       mensagem
     });
 
-    if (item?.tabela === 'escalas' && estado.usuarioAtual) {
+    if (item?.tabela === 'escalas' && item?.operacao !== 'DELETE' && estado.usuarioAtual) {
       const idAlvo = String(item.payload?.editId ?? item.payload?.id ?? '');
       const idx = estado.registrosCache.findIndex((r) => String(r.id) === idAlvo);
 
@@ -1477,35 +1745,118 @@ function vincularEventos() {
         atualizarTelasDeEscala();
       }
     }
+
+    await sincronizarErrosNegocioFila();
   });
 
-  window.addEventListener('sync:sucesso', (evento) => {
-    const { tabela, tempId, registroServidor } = /** @type {CustomEvent} */ (evento).detail || {};
+  window.addEventListener('sync:sucesso', async (evento) => {
+    const {
+      tabela,
+      operacao,
+      tempId,
+      registroServidor,
+      temMutacaoPosterior: flagMutacaoPosterior = false,
+      temDeletePosterior: flagDeletePosterior = false
+    } = /** @type {CustomEvent} */ (evento).detail || {};
+
+    if (!estado.usuarioAtual) return;
+
+    if (tabela === 'perfis') {
+      if (registroServidor && !flagMutacaoPosterior) {
+        const fila = await obterTodasMutacoesFila().catch(() => []);
+        const temPerfilPosterior = fila.some(
+          (m) =>
+            m.tabela === 'perfis' &&
+            String(m.payload?.userId ?? m.payload?.id ?? '') === String(estado.usuarioAtual?.id ?? '')
+        );
+        if (!temPerfilPosterior && estado.usuarioAtual) {
+          estado.perfilAtual = registroServidor;
+          renderizarPerfilUI({ perfil: estado.perfilAtual, usuario: estado.usuarioAtual });
+          atualizarAvatarAssinadoPerfil();
+        }
+      }
+      await sincronizarErrosNegocioFila();
+      return;
+    }
+
+    if (tabela === 'escalas' && operacao === 'DELETE') {
+      if (tempId !== undefined && tempId !== null) {
+        estado.registrosCache = estado.registrosCache.filter(
+          (r) => String(r.id) !== String(tempId)
+        );
+      }
+      await sincronizarErrosNegocioFila();
+      atualizarTelasDeEscala();
+      return;
+    }
 
     if (tabela === 'escalas' && registroServidor && estado.registrosCache) {
       const idBusca = String(tempId ?? registroServidor.id);
+      const idRealStr = String(registroServidor.id);
+
+      let temMutacaoPosterior = Boolean(flagMutacaoPosterior);
+      let temDeletePosterior = Boolean(flagDeletePosterior);
+
+      if (!temDeletePosterior) {
+        const filaAtual = await obterTodasMutacoesFila().catch(() => []);
+        for (const itemFila of filaAtual) {
+          if (itemFila.tabela !== 'escalas' || !itemFila.payload) continue;
+          const pId = itemFila.payload.id !== undefined ? String(itemFila.payload.id) : '';
+          const pEditId = itemFila.payload.editId !== undefined ? String(itemFila.payload.editId) : '';
+          if (pId === idBusca || pEditId === idBusca || pId === idRealStr || pEditId === idRealStr) {
+            temMutacaoPosterior = true;
+            if (itemFila.operacao === 'DELETE') {
+              temDeletePosterior = true;
+              break;
+            }
+          }
+        }
+      }
+
       const idx = estado.registrosCache.findIndex(
-        (r) => String(r.id) === idBusca || String(r.id) === String(registroServidor.id)
+        (r) => String(r.id) === idBusca || String(r.id) === idRealStr
       );
 
-      const escalaAtualizada = {
-        ...(idx >= 0 ? estado.registrosCache[idx] : {}),
-        ...registroServidor,
-        sincronizado: true,
-        erroNegocio: false,
-        motivoErroNegocio: null
-      };
+      // Se o modal estiver aberto editando o registro temporário recém-confirmado, atualiza o edit-id
+      const inputEditId = /** @type {HTMLInputElement | null} */ (document.getElementById('edit-id'));
+      if (inputEditId && inputEditId.value === idBusca && idBusca !== idRealStr) {
+        inputEditId.value = idRealStr;
+      }
 
-      if (idx >= 0) {
-        estado.registrosCache[idx] = escalaAtualizada;
+      if (temDeletePosterior) {
+        estado.registrosCache = estado.registrosCache.filter(
+          (r) => String(r.id) !== idBusca && String(r.id) !== idRealStr
+        );
+      } else if (temMutacaoPosterior) {
+        // Há edição mais recente na sync_queue: não sobrescrever campos locais com snapshot anterior do servidor
+        if (idx >= 0) {
+          estado.registrosCache[idx] = {
+            ...estado.registrosCache[idx],
+            id: registroServidor.id,
+            sincronizado: false
+          };
+        }
       } else {
-        estado.registrosCache.push(escalaAtualizada);
+        const escalaAtualizada = {
+          ...(idx >= 0 ? estado.registrosCache[idx] : {}),
+          ...registroServidor,
+          sincronizado: true,
+          erroNegocio: false,
+          motivoErroNegocio: null
+        };
+
+        if (idx >= 0) {
+          estado.registrosCache[idx] = escalaAtualizada;
+        } else {
+          estado.registrosCache.push(escalaAtualizada);
+        }
       }
 
       estado.registrosCache.sort((a, b) =>
         (b.data_inicio || '').localeCompare(a.data_inicio || '')
       );
 
+      await sincronizarErrosNegocioFila();
       atualizarTelasDeEscala();
     }
   });
@@ -1521,6 +1872,53 @@ function vincularEventos() {
   document.getElementById('btn-atualizar-frota')?.addEventListener('click', async () => {
     await carregarFrotaApp();
   });
+}
+
+/**
+ * Trata eventos do Supabase Auth (incluindo PASSWORD_RECOVERY e TOKEN_REFRESHED).
+ * @param {any} sessao
+ * @param {string} [evento]
+ */
+async function tratarMudancaAuth(sessao, evento = '') {
+  if (evento === 'PASSWORD_RECOVERY') {
+    await aplicarSessao(sessao);
+    if (sessao?.user) {
+      abrirFormularioSecaoUI('conta', {
+        mensagem: 'Defina sua nova senha abaixo para concluir a recuperação de acesso.',
+        focarNovaSenha: true
+      });
+      mostrarToast({
+        titulo: 'Redefinição de senha',
+        mensagem: 'Digite e confirme sua nova senha no formulário da conta.',
+        tipo: 'info'
+      });
+
+      if (
+        typeof window !== 'undefined' &&
+        window.history?.replaceState &&
+        window.location?.hash &&
+        (window.location.hash.includes('access_token') || window.location.hash.includes('type=recovery'))
+      ) {
+        window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+      }
+    }
+    return;
+  }
+
+  if (evento === 'TOKEN_REFRESHED') {
+    if (sessao?.user) {
+      avisoSessaoExpiradaExibido = false;
+      estado.usuarioAtual = sessao.user;
+      if (sessao.user.id !== ultimoUserIdAplicado) {
+        await aplicarSessao(sessao);
+      } else if (bootSessaoConcluido && navigator.onLine) {
+        dispararSync();
+      }
+    }
+    return;
+  }
+
+  await aplicarSessao(sessao);
 }
 
 export function registrarServiceWorker() {
@@ -1553,7 +1951,6 @@ async function iniciarApp() {
 
   registrarServiceWorker();
   vincularEventos();
-  inicializarSyncEngine();
 
   try {
     obterClienteSupabase();
@@ -1562,8 +1959,8 @@ async function iniciarApp() {
     return;
   }
 
-  escutarMudancaAuth(async (sessao) => {
-    await aplicarSessao(sessao);
+  escutarMudancaAuth(async (sessao, evento) => {
+    await tratarMudancaAuth(sessao, evento);
   });
 
   try {
@@ -1572,6 +1969,9 @@ async function iniciarApp() {
   } catch (erro) {
     definirMensagemAuth('Erro ao verificar sessão: ' + traduzirErroSupabase(erro));
   }
+
+  bootSessaoConcluido = true;
+  inicializarSyncEngine({ dispararInicial: Boolean(estado.usuarioAtual) });
 }
 
 iniciarApp();

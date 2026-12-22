@@ -88,8 +88,36 @@ export function salvarContinuaTrabalhandoHoje(userId, hojeIso) {
   return salvarFlagStorage(`${APP_CONFIG.storageKeys.continuaTrabalhandoHoje}_${userId}`, hojeIso);
 }
 
+const REGEX_CHAVE_AUTH_SUPABASE = /^sb-.+-auth-token(?:$|[-.])/i;
+
 /**
- * Remove todas as flags de UI e eventuais resíduos legados do localStorage no logout seguro.
+ * Remove chaves de sessão do Supabase (`sb-*-auth-token*`) do localStorage,
+ * garantindo higienização mesmo em logout offline ou falha de rede.
+ * @returns {number}
+ */
+export function limparTokensAuthSupabaseLocal() {
+  let removidas = 0;
+  try {
+    const chavesParaRemover = [];
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const chave = window.localStorage.key(i);
+      if (chave && REGEX_CHAVE_AUTH_SUPABASE.test(chave)) {
+        chavesParaRemover.push(chave);
+      }
+    }
+
+    for (const chave of chavesParaRemover) {
+      window.localStorage.removeItem(chave);
+      removidas++;
+    }
+  } catch {
+    // Ignora bloqueios de storage em modo privado restrito
+  }
+  return removidas;
+}
+
+/**
+ * Remove todas as flags de UI, tokens do Supabase e eventuais resíduos legados do localStorage no logout seguro.
  * @param {string | null} [userId]
  */
 export function limparTodosCachesLocais(userId = null) {
@@ -113,7 +141,11 @@ export function limparTodosCachesLocais(userId = null) {
     const chavesParaRemover = [];
     for (let i = 0; i < window.localStorage.length; i++) {
       const chave = window.localStorage.key(i);
-      if (chave && prefixosApp.some((prefixo) => chave.startsWith(prefixo))) {
+      if (
+        chave &&
+        (prefixosApp.some((prefixo) => chave.startsWith(prefixo)) ||
+          REGEX_CHAVE_AUTH_SUPABASE.test(chave))
+      ) {
         chavesParaRemover.push(chave);
       }
     }

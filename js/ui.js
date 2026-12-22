@@ -213,6 +213,37 @@ export function alternarFormularioSecao(alvo) {
   }
 }
 
+/**
+ * Abre explicitamente o formulário de perfil ou de conta (sem alternar para fechado).
+ * @param {'perfil' | 'conta'} alvo
+ * @param {{ mensagem?: string, focarNovaSenha?: boolean }} [opcoes]
+ */
+export function abrirFormularioSecaoUI(alvo, { mensagem = '', focarNovaSenha = false } = {}) {
+  const perfilForm = document.getElementById('perfil-form');
+  const contaForm = document.getElementById('conta-form');
+  if (!perfilForm || !contaForm) return;
+
+  if (alvo === 'perfil') {
+    perfilForm.style.display = 'grid';
+    contaForm.style.display = 'none';
+    const inputNome = /** @type {HTMLInputElement | null} */ (document.getElementById('input-nome'));
+    inputNome?.focus();
+    perfilForm.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+  } else if (alvo === 'conta') {
+    contaForm.style.display = 'grid';
+    perfilForm.style.display = 'none';
+    const msgEl = document.getElementById('conta-msg');
+    if (msgEl && mensagem) {
+      msgEl.innerText = mensagem;
+    }
+    if (focarNovaSenha) {
+      const inputSenha = /** @type {HTMLInputElement | null} */ (document.getElementById('input-nova-senha'));
+      inputSenha?.focus();
+    }
+    contaForm.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+  }
+}
+
 export function fecharFormulariosPerfilEConta() {
   const perfilForm = document.getElementById('perfil-form');
   const contaForm = document.getElementById('conta-form');

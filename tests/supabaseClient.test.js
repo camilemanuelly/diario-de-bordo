@@ -72,3 +72,87 @@ test('normalizarCaminhoAvatar rejeita URLs externas, outros buckets e esquemas i
   assert.equal(normalizarCaminhoAvatar(''), null);
   assert.equal(normalizarCaminhoAvatar(null), null);
 });
+
+test('enviarResetSenha envia redirectTo baseado na URL atual, escutarMudancaAuth repassa evento e sairDaConta faz fallback local', async () => {
+  const chamadasReset = [];
+  const chamadasSignOut = [];
+  let listenerRegistrado = null;
+
+  const windowAnterior = globalThis.window;
+  const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+
+  globalThis.window = {
+    location: {
+      origin: 'https://camilemanuelly.github.io',
+      pathname: '/diario-de-bordo/'
+    },
+    localStorage: {},
+    supabase: {
+      createClient() {
+        return {
+          auth: {
+            onAuthStateChange(cb) {
+              listenerRegistrado = cb;
+              return { data: { subscription: { unsubscribe() {} } } };
+            },
+            async resetPasswordForEmail(email, options) {
+              chamadasReset.push({ email, options });
+              return { error: null };
+            },
+            async signOut(options) {
+              chamadasSignOut.push(options || { scope: 'global' });
+              if (!options?.scope || options.scope === 'global') {
+                return { error: new Error('network error') };
+              }
+              return { error: null };
+            }
+          }
+        };
+      }
+    }
+  };
+
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: { onLine: true }
+  });
+
+  try {
+    const mod = await import(`../js/supabaseClient.js?case=${Date.now()}`);
+    await mod.enviarResetSenha('tripulante@teste.com');
+    assert.equal(chamadasReset.length, 1);
+    assert.equal(chamadasReset[0].email, 'tripulante@teste.com');
+    assert.equal(chamadasReset[0].options?.redirectTo, 'https://camilemanuelly.github.io/diario-de-bordo/');
+
+    const eventosRecebidos = [];
+    mod.escutarMudancaAuth((sessao, evento) => {
+      eventosRecebidos.push({ sessao, evento });
+    });
+    listenerRegistrado('PASSWORD_RECOVERY', { user: { id: UUID_VALIDO } });
+    listenerRegistrado('TOKEN_REFRESHED', { user: { id: UUID_VALIDO } });
+    assert.deepEqual(
+      eventosRecebidos.map((e) => e.evento),
+      ['PASSWORD_RECOVERY', 'TOKEN_REFRESHED']
+    );
+
+    // Online com falha global -> fallback para scope: 'local'
+    await mod.sairDaConta();
+    assert.deepEqual(chamadasSignOut, [{ scope: 'global' }, { scope: 'local' }]);
+
+    // Offline -> chama scope: 'local' diretamente
+    chamadasSignOut.length = 0;
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: { onLine: false }
+    });
+    await mod.sairDaConta();
+    assert.deepEqual(chamadasSignOut, [{ scope: 'local' }]);
+  } finally {
+    globalThis.window = windowAnterior;
+    if (navigatorDescriptor) {
+      Object.defineProperty(globalThis, 'navigator', navigatorDescriptor);
+    } else {
+      delete globalThis.navigator;
+    }
+  }
+});

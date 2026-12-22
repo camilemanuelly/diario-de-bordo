@@ -61,8 +61,8 @@ export function traduzirErroSupabase(erro, mensagemPadrao = 'Ocorreu um erro ine
 
 export function escutarMudancaAuth(callback) {
   const sb = obterClienteSupabase();
-  return sb.auth.onAuthStateChange((_event, session) => {
-    callback(session);
+  return sb.auth.onAuthStateChange((event, session) => {
+    callback(session, event);
   });
 }
 
@@ -87,16 +87,39 @@ export async function cadastrarComSenha(email, password) {
   return data;
 }
 
-export async function enviarResetSenha(email) {
+export async function enviarResetSenha(email, redirectTo = null) {
   const sb = obterClienteSupabase();
-  const { error } = await sb.auth.resetPasswordForEmail(email);
+  const destino =
+    redirectTo ||
+    (typeof window !== 'undefined' && window.location?.origin
+      ? `${window.location.origin}${window.location.pathname || '/'}`
+      : undefined);
+  const opcoes = destino ? { redirectTo: destino } : undefined;
+  const { error } = await sb.auth.resetPasswordForEmail(email, opcoes);
+  if (error) throw error;
+}
+
+export async function sairDaContaLocal() {
+  const sb = obterClienteSupabase();
+  const { error } = await sb.auth.signOut({ scope: 'local' });
   if (error) throw error;
 }
 
 export async function sairDaConta() {
   const sb = obterClienteSupabase();
-  const { error } = await sb.auth.signOut();
-  if (error) throw error;
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    const { error } = await sb.auth.signOut({ scope: 'local' });
+    if (error) throw error;
+    return;
+  }
+
+  try {
+    const { error } = await sb.auth.signOut();
+    if (error) throw error;
+  } catch {
+    const { error: erroLocal } = await sb.auth.signOut({ scope: 'local' });
+    if (erroLocal) throw erroLocal;
+  }
 }
 
 export async function atualizarUsuarioAuth(updates) {
