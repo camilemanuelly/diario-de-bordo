@@ -207,18 +207,23 @@ textarea:focus-visible,
 
 /* Autenticação (Splash -> Login <-> Cadastro) */
 body.is-auth-screen {
-  padding: 24px 20px;
+  padding: 0;
   min-height: 100vh;
   min-height: 100dvh;
-  justify-content: center;
+  background: #061225;
+}
+
+body.is-auth-screen::before {
+  display: none;
 }
 
 body.is-auth-screen .page {
-  padding-bottom: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
+  max-width: none;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  min-height: 100vh;
+  min-height: 100dvh;
 }
 
 .auth-stage,
@@ -229,19 +234,15 @@ body.is-auth-screen .page {
 .auth-stage {
   position: relative;
   width: 100%;
-  max-width: 416px;
-  height: 740px;
-  max-height: calc(100dvh - 48px);
-  min-height: 610px;
-  margin: 0 auto;
-  border-radius: 40px;
+  height: 100vh;
+  height: 100dvh;
+  min-height: 100vh;
+  min-height: 100dvh;
+  margin: 0;
+  border-radius: 0;
   overflow: hidden;
   background: #061225;
   color: #0f172a;
-  box-shadow:
-    0 34px 80px -18px rgba(6, 18, 37, 0.65),
-    0 12px 28px -10px rgba(6, 18, 37, 0.42),
-    0 0 0 1px rgba(255, 255, 255, 0.14);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
@@ -266,7 +267,7 @@ body.is-auth-screen .page {
   pointer-events: none;
 }
 
-/* Conjunto Âncora + Nome (Splash centro -> centro do header azul no Login) */
+/* Conjunto Âncora + Nome (Splash centro -> centro das ondas azuis no Login) */
 .auth-brand-morph {
   position: absolute;
   z-index: 40;
@@ -280,9 +281,10 @@ body.is-auth-screen .page {
   pointer-events: none;
   transition:
     top 520ms var(--auth-ease-in-out-cubic),
+    left 520ms var(--auth-ease-in-out-cubic),
     transform 520ms var(--auth-ease-in-out-cubic),
     opacity 320ms var(--auth-ease-in-out-cubic);
-  will-change: transform, top, opacity;
+  will-change: transform, top, left, opacity;
 }
 
 .auth-brand-icon {
@@ -561,6 +563,11 @@ body.is-auth-screen .page {
   pointer-events: none;
 }
 
+.auth-sheet-curve-vertical-svg {
+  display: none;
+  pointer-events: none;
+}
+
 .auth-sheet-curve-path {
   fill: #ffffff;
   transition: d var(--auth-dur-state) var(--auth-ease-in-out-cubic);
@@ -573,6 +580,12 @@ body.is-auth-screen .page {
   flex-direction: column;
   justify-content: space-between;
   overflow-y: auto;
+}
+
+.auth-form {
+  width: 100%;
+  max-width: 420px;
+  margin: 0 auto;
 }
 
 /* Campos Estilo iPhone */
@@ -929,6 +942,125 @@ body.is-auth-screen .page {
 
 .auth-footer-switch:active {
   transform: scale(0.96);
+}
+
+/* Desktop / Notebook (>= 860px): tela cheia dividida ao meio */
+@media (min-width: 860px) {
+  .auth-header {
+    top: 0;
+    bottom: 0;
+    left: 0;
+    right: auto;
+    width: 52%;
+    height: 100%;
+    transition: width var(--auth-dur-state) var(--auth-ease-in-out-cubic);
+  }
+
+  .auth-stage[data-state="signup"] .auth-header {
+    width: 47%;
+    height: 100%;
+  }
+
+  .auth-brand-morph {
+    gap: 16px;
+  }
+
+  .auth-brand-icon {
+    width: 56px;
+    height: 56px;
+    border-radius: 18px;
+  }
+
+  .auth-brand-icon svg {
+    width: 30px;
+    height: 30px;
+  }
+
+  .auth-brand-name {
+    font-size: 30px;
+  }
+
+  .auth-stage[data-state="login"] .auth-brand-morph {
+    top: 50%;
+    left: 25%;
+    transform: translate(-50%, -50%) scale(1);
+    opacity: 1;
+  }
+
+  .auth-stage[data-state="signup"] .auth-brand-morph {
+    top: 44%;
+    left: 22.5%;
+    transform: translate(-50%, -50%) scale(0.92);
+    opacity: 0;
+  }
+
+  .auth-back-btn {
+    top: 28px;
+    left: 28px;
+  }
+
+  .auth-signup-heading {
+    top: 50%;
+    left: 32px;
+    right: 60px;
+  }
+
+  .auth-signup-heading h1 {
+    font-size: 36px;
+  }
+
+  .auth-sheet {
+    top: 0;
+    bottom: 0;
+    right: 0;
+    left: auto;
+    width: 50%;
+    height: 100%;
+    transform: translateX(0);
+    transition:
+      width var(--auth-dur-state) var(--auth-ease-in-out-cubic),
+      transform 520ms var(--auth-ease-in-out-cubic);
+  }
+
+  .auth-stage[data-state="splash"] .auth-sheet {
+    transform: translateX(108%);
+  }
+
+  .auth-stage[data-state="signup"] .auth-sheet {
+    width: 55%;
+    height: 100%;
+  }
+
+  .auth-sheet-curve-svg {
+    display: none;
+  }
+
+  .auth-sheet-curve-vertical-svg {
+    display: block;
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: -54px;
+    width: 56px;
+    height: 100%;
+  }
+
+  .auth-sheet-body {
+    padding: 48px 56px;
+    justify-content: center;
+    align-items: center;
+    gap: 28px;
+  }
+
+  .auth-form {
+    max-width: 390px;
+  }
+
+  .auth-sheet-footer {
+    width: 100%;
+    max-width: 390px;
+    padding-top: 4px;
+  }
 }
 
 /* Cabeçalho e seções */

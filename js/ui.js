@@ -248,6 +248,8 @@ export function atualizarBannerOffline({ ativo, salvoEm = null } = {}) {
 
 const AUTH_CURVA_LOGIN = 'M0,36 C95,-6 245,54 390,14 L390,48 L0,48 Z';
 const AUTH_CURVA_CADASTRO = 'M0,16 C120,52 260,-6 390,32 L390,48 L0,48 Z';
+const AUTH_CURVA_VERTICAL_LOGIN = 'M42,0 C-10,210 62,530 16,800 L56,800 L56,0 Z';
+const AUTH_CURVA_VERTICAL_CADASTRO = 'M18,0 C60,260 -8,560 40,800 L56,800 L56,0 Z';
 
 /** @type {ReturnType<typeof setTimeout>[]} */
 let timersSplashAuth = [];
@@ -275,6 +277,7 @@ function prefereMovimentoReduzidoAuth() {
 export function executarSplashAuthUI() {
   const authView = /** @type {HTMLElement | null} */ (document.getElementById('auth-view'));
   const curvePath = document.getElementById('auth-sheet-curve-path');
+  const curveVerticalPath = document.getElementById('auth-sheet-curve-vertical-path');
   if (!authView) return;
 
   limparTimersSplashAuth();
@@ -284,6 +287,7 @@ export function executarSplashAuthUI() {
   authView.classList.remove('splash-icon-in', 'splash-name-in');
   authView.dataset.state = 'splash';
   if (curvePath) curvePath.setAttribute('d', AUTH_CURVA_LOGIN);
+  if (curveVerticalPath) curveVerticalPath.setAttribute('d', AUTH_CURVA_VERTICAL_LOGIN);
 
   if (prefereMovimentoReduzidoAuth()) {
     authView.classList.add('splash-icon-in', 'splash-name-in');
@@ -337,6 +341,7 @@ export function atualizarModoAuthUI(modoAuth) {
   const isLogin = modoAuth !== 'signup';
   const authView = /** @type {HTMLElement | null} */ (document.getElementById('auth-view'));
   const curvePath = document.getElementById('auth-sheet-curve-path');
+  const curveVerticalPath = document.getElementById('auth-sheet-curve-vertical-path');
   const btnVoltar = document.getElementById('btn-voltar-login');
   const signupHeading = authView?.querySelector('.auth-signup-heading');
   const wrapNome = document.getElementById('auth-wrap-nome');
@@ -356,6 +361,9 @@ export function atualizarModoAuthUI(modoAuth) {
   }
   if (curvePath) {
     curvePath.setAttribute('d', isLogin ? AUTH_CURVA_LOGIN : AUTH_CURVA_CADASTRO);
+  }
+  if (curveVerticalPath) {
+    curveVerticalPath.setAttribute('d', isLogin ? AUTH_CURVA_VERTICAL_LOGIN : AUTH_CURVA_VERTICAL_CADASTRO);
   }
   if (btnVoltar) {
     btnVoltar.setAttribute('tabindex', isLogin ? '-1' : '0');
