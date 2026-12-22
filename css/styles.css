@@ -555,10 +555,10 @@ body.is-auth-screen .page {
 
 .auth-sheet-curve-svg {
   position: absolute;
-  top: -46px;
-  left: 0;
-  width: 100%;
-  height: 48px;
+  top: -48px;
+  left: -12%;
+  width: 124%;
+  height: 64px;
   display: block;
   pointer-events: none;
 }
@@ -571,6 +571,50 @@ body.is-auth-screen .page {
 .auth-sheet-curve-path {
   fill: #ffffff;
   transition: d var(--auth-dur-state) var(--auth-ease-in-out-cubic);
+}
+
+.auth-sheet-curve-echo {
+  fill: rgba(255, 255, 255, 0.24);
+}
+
+.auth-curve-h-main {
+  animation: authDividerWaveH 8.5s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+.auth-curve-h-echo {
+  animation: authDividerWaveHEcho 11s ease-in-out infinite alternate-reverse;
+  will-change: transform;
+}
+
+.auth-curve-v-main {
+  animation: authDividerWaveV 8.5s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+.auth-curve-v-echo {
+  animation: authDividerWaveVEcho 11s ease-in-out infinite alternate-reverse;
+  will-change: transform;
+}
+
+@keyframes authDividerWaveH {
+  0% { transform: translate3d(-20px, -2px, 0); }
+  100% { transform: translate3d(20px, 3px, 0); }
+}
+
+@keyframes authDividerWaveHEcho {
+  0% { transform: translate3d(22px, -4px, 0); }
+  100% { transform: translate3d(-18px, 2px, 0); }
+}
+
+@keyframes authDividerWaveV {
+  0% { transform: translate3d(-3px, -36px, 0); }
+  100% { transform: translate3d(4px, 36px, 0); }
+}
+
+@keyframes authDividerWaveVEcho {
+  0% { transform: translate3d(-6px, 38px, 0); }
+  100% { transform: translate3d(3px, -34px, 0); }
 }
 
 .auth-sheet-body {
@@ -1038,11 +1082,10 @@ body.is-auth-screen .page {
   .auth-sheet-curve-vertical-svg {
     display: block;
     position: absolute;
-    top: 0;
-    bottom: 0;
-    left: -54px;
-    width: 56px;
-    height: 100%;
+    top: -12%;
+    left: -56px;
+    width: 76px;
+    height: 124%;
   }
 
   .auth-sheet-body {
