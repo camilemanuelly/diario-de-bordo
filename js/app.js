@@ -1138,8 +1138,6 @@ function vincularEventos() {
     resetSenhaEmAndamento = true;
     if (link) {
       link.setAttribute('aria-disabled', 'true');
-      link.style.pointerEvents = 'none';
-      link.style.opacity = '0.6';
     }
     definirMensagemAuth('Enviando link...');
 
@@ -1152,8 +1150,6 @@ function vincularEventos() {
       resetSenhaEmAndamento = false;
       if (link) {
         link.removeAttribute('aria-disabled');
-        link.style.pointerEvents = '';
-        link.style.opacity = '';
       }
     }
   });

@@ -37,7 +37,7 @@ A ideia do Diário de Bordo foi criar uma aplicação simples de usar no celular
 
 - **Front-end:** HTML5, CSS3 responsivo e JavaScript puro com ES Modules (sem framework).
 - **PWA e modo offline:** Service Worker (`service-worker.js`), Manifesto (`manifest.json`) e IndexedDB nativo do navegador.
-- **Back-end e banco de dados:** Supabase (Auth, Storage e PostgreSQL) com políticas RLS, restrição `btree_gist` contra sobreposição de datas, funções SQL e migrations versionadas (`000` a `005`).
+- **Back-end e banco de dados:** Supabase (Auth, Storage e PostgreSQL) com políticas RLS, restrição `btree_gist` contra sobreposição de datas, funções SQL e migrations versionadas (`000` a `006`).
 - **Segurança no navegador:** Content Security Policy (CSP) sem `unsafe-inline` em estilos, `form-action 'self'` e SDK do Supabase com versão fixada e hash de integridade (SRI).
 - **Acessibilidade:** navegação por teclado no calendário, controle de foco (`focus trap` e `inert`) no modal de cadastro e rótulos ARIA nos controles.
 - **Qualidade e testes:** TypeScript (`tsc --noEmit`) checando arquivos JS via JSDoc com `strictNullChecks`, testes unitários com o runner nativo do Node.js, testes ponta a ponta (E2E) com Playwright e validação automática das migrations SQL.
@@ -69,7 +69,8 @@ diario-de-bordo/
 │   ├── 002_multiusuario_rls_e_avatars.sql
 │   ├── 003_security_invoker_e_rls_admin.sql
 │   ├── 004_storage_hardening_e_indices.sql
-│   └── 005_hardening_frota_rpc_membros_storage.sql
+│   ├── 005_hardening_frota_rpc_membros_storage.sql
+│   └── 006_limites_consistencia_e_auditoria.sql
 ├── tests/
 │   ├── escalaEngine.test.js             # Testes das regras de escala, datas, atestados e radar
 │   ├── pwaCsp.test.js                   # Testes de cache do PWA, versão/SRI do SDK e CSP
@@ -105,7 +106,7 @@ python3 -m http.server 4173 --bind 127.0.0.1
 
 Depois acesse `http://127.0.0.1:4173`.
 
-Obs.: o arquivo `js/config.js` aponta para um projeto Supabase com chave pública (`publishable key`). Se quiser usar seu próprio banco Supabase, aplique os scripts da pasta `migrations/` em ordem numérica (`000` até `005`) no SQL Editor do Supabase e troque a URL e a chave em `js/config.js`.
+Obs.: o arquivo `js/config.js` aponta para um projeto Supabase com chave pública (`publishable key`). Se quiser usar seu próprio banco Supabase, aplique os scripts da pasta `migrations/` em ordem numérica (`000` até `006`) no SQL Editor do Supabase e troque a URL e a chave em `js/config.js`.
 
 ## Como rodar os testes e validações
 
@@ -116,7 +117,7 @@ node .github/scripts/validate-migrations.mjs
 # 2. Verificar tipagem JS via JSDoc (TypeScript)
 npm run typecheck
 
-# 3. Rodar os 37 testes unitários
+# 3. Rodar os 42 testes unitários
 npm run test:unit
 
 # 4. Instalar o Chromium do Playwright (apenas na primeira vez) e rodar os testes E2E
@@ -125,7 +126,7 @@ npm run test:e2e
 ```
 
 Resumo do que a suíte de testes verifica:
-- **37 testes unitários:** cálculo de folgas em escalas simétricas e assimétricas, anos bissextos (incluindo registros de 366 dias), congelamento de ciclo com atestados, validação de sobreposição de datas, classificação do Radar de Rendições, sincronização da versão de cache do PWA, hash SRI e CSP, limpeza de tokens no logout e proteção contra path traversal no caminho do avatar.
+- **42 testes unitários:** cálculo de folgas em escalas simétricas e assimétricas, anos bissextos (incluindo registros de 366 dias e teto máximo de 366 dias), congelamento de ciclo com atestados, validação de sobreposição de datas, classificação do Radar de Rendições, sincronização da versão de cache do PWA, hash SRI e CSP, limpeza de tokens no logout, ordem segura de upload/limpeza de avatar e proteção contra path traversal.
 - **12 testes E2E (14 cenários no Playwright):** criação e edição offline, união de operações na fila (`sync_queue`), envio antes da leitura na reconexão, resolução de conflito `23P01`, sincronização entre duas abas com Web Lock, edição durante envio em andamento, logout offline, recuperação de senha, sessão expirada (`401`), painel da frota com sigilo LGPD, painel admin e acessibilidade por teclado/foco no modal.
 
 ## O que aprendi construindo este projeto
