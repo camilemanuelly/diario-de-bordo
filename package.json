@@ -6,10 +6,11 @@
   "scripts": {
     "test": "node --test tests/*.test.js",
     "test:unit": "node --test tests/*.test.js",
-    "test:e2e": "npx --package @playwright/test playwright test",
-    "typecheck": "npx --package typescript tsc --noEmit"
+    "test:e2e": "playwright test",
+    "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
-    "@playwright/test": "^1.65.1"
+    "@playwright/test": "^1.65.1",
+    "typescript": "5.8.3"
   }
 }

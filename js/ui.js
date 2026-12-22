@@ -11,6 +11,123 @@ import {
 
 const LIMITE_PAGINACAO_TABELA = 50;
 
+/** @type {HTMLElement | null} */
+let elementoFocoAnteriorModal = null;
+let focusTrapModalVinculado = false;
+
+/**
+ * Alterna visibilidade de elementos via classe CSS `.is-hidden` (compatível com CSP sem unsafe-inline).
+ * @param {Element | null} el
+ * @param {boolean} visivel
+ */
+export function definirVisibilidade(el, visivel) {
+  if (!el) return;
+  el.classList.toggle('is-hidden', !visivel);
+}
+
+/**
+ * Aplica ou remove `inert` e `aria-hidden` nos irmãos de `#modal-registro` para isolar o fundo.
+ * @param {boolean} ativo
+ */
+function definirFundoInertModal(ativo) {
+  const modal = document.getElementById('modal-registro');
+  const container = modal?.parentElement;
+  if (!modal || !container) return;
+
+  for (const filho of Array.from(container.children)) {
+    if (filho === modal) continue;
+    const el = /** @type {HTMLElement} */ (filho);
+    if ('inert' in HTMLElement.prototype) {
+      el.inert = ativo;
+    } else if (ativo) {
+      el.setAttribute('inert', '');
+    } else {
+      el.removeAttribute('inert');
+    }
+
+    if (ativo) {
+      el.setAttribute('aria-hidden', 'true');
+    } else {
+      el.removeAttribute('aria-hidden');
+    }
+  }
+
+  modal.setAttribute('aria-hidden', String(!ativo));
+}
+
+/**
+ * Lista elementos focáveis visíveis dentro de um container de diálogo.
+ * @param {HTMLElement} container
+ * @returns {HTMLElement[]}
+ */
+function obterElementosFocaveis(container) {
+  const seletores = [
+    'button:not([disabled])',
+    'input:not([disabled]):not([type="hidden"])',
+    'select:not([disabled])',
+    'textarea:not([disabled])',
+    'a[href]',
+    '[tabindex]:not([tabindex="-1"])'
+  ].join(', ');
+
+  return /** @type {HTMLElement[]} */ (Array.from(container.querySelectorAll(seletores))).filter(
+    (el) => !el.closest('.is-hidden') && el.getClientRects().length > 0
+  );
+}
+
+function vincularFocusTrapModal() {
+  if (focusTrapModalVinculado || typeof document === 'undefined') return;
+  focusTrapModalVinculado = true;
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Tab') return;
+    const modal = document.getElementById('modal-registro');
+    if (!modal || !modal.classList.contains('is-open')) return;
+
+    const focaveis = obterElementosFocaveis(modal);
+    if (focaveis.length === 0) {
+      event.preventDefault();
+      return;
+    }
+
+    const primeiro = focaveis[0];
+    const ultimo = focaveis[focaveis.length - 1];
+    const ativo = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+
+    if (event.shiftKey) {
+      if (!ativo || !modal.contains(ativo) || ativo === primeiro) {
+        event.preventDefault();
+        ultimo.focus();
+      }
+    } else if (!ativo || !modal.contains(ativo) || ativo === ultimo) {
+      event.preventDefault();
+      primeiro.focus();
+    }
+  });
+}
+
+function ativarModalComFoco() {
+  const modal = document.getElementById('modal-registro');
+  if (!modal) return;
+
+  if (!modal.classList.contains('is-open')) {
+    elementoFocoAnteriorModal =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  }
+
+  vincularFocusTrapModal();
+  modal.classList.add('is-open');
+  definirFundoInertModal(true);
+
+  const chipAtivo = modal.querySelector('#tipo-chips .tipo-chip.active');
+  const focaveis = obterElementosFocaveis(modal);
+  const alvoInicial =
+    chipAtivo instanceof HTMLElement && focaveis.includes(chipAtivo)
+      ? chipAtivo
+      : focaveis[0] || null;
+  alvoInicial?.focus();
+}
+
 export function escaparHTML(valor) {
   const amp = String.fromCharCode(38, 97, 109, 112, 59);
   const lt = String.fromCharCode(38, 108, 116, 59);
@@ -37,6 +154,9 @@ export function urlAvatarSegura(url) {
   }
 }
 
+/**
+ * @param {{ titulo?: string, mensagem?: string, tipo?: 'erro' | 'info', retryFn?: (() => Promise<any>) | null }} [params]
+ */
 export function mostrarToast({ titulo = 'Aviso', mensagem = '', tipo = 'erro', retryFn = null } = {}) {
   const container = document.getElementById('toast-container');
   if (!container) return;
@@ -90,7 +210,7 @@ export function atualizarBannerOffline({ ativo, salvoEm = null } = {}) {
   if (!banner || !texto) return;
 
   if (!ativo) {
-    banner.style.display = 'none';
+    definirVisibilidade(banner, false);
     return;
   }
 
@@ -104,15 +224,18 @@ export function atualizarBannerOffline({ ativo, salvoEm = null } = {}) {
     }
   }
 
-  texto.textContent = `Sem conexão com o servidor. Exibindo dados salvos localmente em modo de leitura.${detalheData}`;
-  banner.style.display = 'flex';
+  texto.textContent = `Sem conexão com o servidor. Seus lançamentos serão salvos no aparelho e sincronizados automaticamente quando a internet voltar.${detalheData}`;
+  definirVisibilidade(banner, true);
 }
 
 export function alternarVisaoAutenticada(logado) {
   const authView = document.getElementById('auth-view');
   const appView = document.getElementById('app-view');
-  if (authView) authView.style.display = logado ? 'none' : 'block';
-  if (appView) appView.style.display = logado ? 'block' : 'none';
+  if (!logado) {
+    fecharModalRegistroUI();
+  }
+  definirVisibilidade(authView, !logado);
+  definirVisibilidade(appView, Boolean(logado));
 }
 
 export function atualizarModoAuthUI(modoAuth) {
@@ -121,8 +244,14 @@ export function atualizarModoAuthUI(modoAuth) {
   const tabSignup = document.getElementById('tab-signup');
   const submitBtn = document.getElementById('auth-submit');
   const msgEl = document.getElementById('auth-msg');
-  if (tabLogin) tabLogin.className = isLogin ? 'btn-active-tab' : 'btn-secondary';
-  if (tabSignup) tabSignup.className = !isLogin ? 'btn-active-tab' : 'btn-secondary';
+  if (tabLogin) {
+    tabLogin.className = isLogin ? 'btn-active-tab' : 'btn-secondary';
+    tabLogin.setAttribute('aria-selected', String(isLogin));
+  }
+  if (tabSignup) {
+    tabSignup.className = !isLogin ? 'btn-active-tab' : 'btn-secondary';
+    tabSignup.setAttribute('aria-selected', String(!isLogin));
+  }
   if (submitBtn) submitBtn.innerText = isLogin ? 'Entrar' : 'Criar conta';
   if (msgEl) msgEl.innerText = '';
 }
@@ -132,6 +261,9 @@ export function definirMensagemAuth(texto) {
   if (msgEl) msgEl.innerText = texto || '';
 }
 
+/**
+ * @param {{ perfil: Record<string, any> | null, usuario: Record<string, any> | null, avatarUrlResolvida?: string | null }} params
+ */
 export function renderizarPerfilUI({ perfil, usuario, avatarUrlResolvida = null }) {
   const { diasTrab, diasFolg } = normalizarRegraEscala(perfil);
   const nome = perfil?.nome_exibicao || 'Sem nome definido';
@@ -141,59 +273,90 @@ export function renderizarPerfilUI({ perfil, usuario, avatarUrlResolvida = null 
   const avatarUrl = urlAvatarSegura(avatarUrlResolvida || perfil?.avatar_url);
   const postoInfo = obterPostoInfo(perfil?.posto);
 
-  document.getElementById('perfil-nome-exibicao').innerText = nome;
-  document.getElementById('perfil-empresa').innerText = `Empresa: ${empresa}`;
-  document.getElementById('perfil-admissao').innerText = `Admissão: ${admissao}`;
-  document.getElementById('perfil-escala-badge').innerText = `Escala ${diasTrab}x${diasFolg}`;
-  document.getElementById('conta-email-atual').innerText = usuario?.email || '—';
+  const nomeEl = document.getElementById('perfil-nome-exibicao');
+  const empresaEl = document.getElementById('perfil-empresa');
+  const admissaoEl = document.getElementById('perfil-admissao');
+  const escalaBadgeEl = document.getElementById('perfil-escala-badge');
+  const emailAtualEl = document.getElementById('conta-email-atual');
+
+  if (nomeEl) nomeEl.innerText = nome;
+  if (empresaEl) empresaEl.innerText = `Empresa: ${empresa}`;
+  if (admissaoEl) admissaoEl.innerText = `Admissão: ${admissao}`;
+  if (escalaBadgeEl) escalaBadgeEl.innerText = `Escala ${diasTrab}x${diasFolg}`;
+  if (emailAtualEl) emailAtualEl.innerText = usuario?.email || '—';
 
   const embBadge = document.getElementById('perfil-embarcacao-badge');
-  if (embarcacao) {
-    embBadge.style.display = 'inline-flex';
-    embBadge.innerText = `Bordo: ${embarcacao}`;
-  } else {
-    embBadge.style.display = 'none';
+  if (embBadge) {
+    if (embarcacao) {
+      definirVisibilidade(embBadge, true);
+      embBadge.innerText = `Bordo: ${embarcacao}`;
+    } else {
+      definirVisibilidade(embBadge, false);
+    }
   }
 
   const badgeEl = document.getElementById('perfil-posto-badge');
   const detalheEl = document.getElementById('perfil-posto-detalhe');
   const avatarBox = document.getElementById('avatar-box');
 
-  if (postoInfo) {
-    badgeEl.style.display = 'inline-flex';
-    badgeEl.className = postoInfo.comando ? 'posto-badge posto-comando' : 'posto-badge';
-    badgeEl.innerHTML = `<span>${escaparHTML(postoInfo.sigla)}</span> · ${escaparHTML(postoInfo.titulo)}`;
+  if (badgeEl && detalheEl && avatarBox) {
+    if (postoInfo) {
+      badgeEl.className = postoInfo.comando ? 'posto-badge posto-comando' : 'posto-badge';
+      badgeEl.innerHTML = `<span>${escaparHTML(postoInfo.sigla)}</span> · ${escaparHTML(postoInfo.titulo)}`;
 
-    detalheEl.style.display = 'block';
-    const notaTxt = postoInfo.nota ? ` · <em>${escaparHTML(postoInfo.nota)}</em>` : '';
-    detalheEl.innerHTML = `${escaparHTML(postoInfo.secao)} (${escaparHTML(postoInfo.foco)})${notaTxt}`;
-    avatarBox.className = postoInfo.comando ? 'avatar avatar-comando' : 'avatar';
-  } else {
-    badgeEl.style.display = 'none';
-    detalheEl.style.display = 'none';
-    avatarBox.className = 'avatar';
+      definirVisibilidade(detalheEl, true);
+      const notaTxt = postoInfo.nota ? ` · <em>${escaparHTML(postoInfo.nota)}</em>` : '';
+      detalheEl.innerHTML = `${escaparHTML(postoInfo.secao)} (${escaparHTML(postoInfo.foco)})${notaTxt}`;
+      avatarBox.className = postoInfo.comando ? 'avatar avatar-comando' : 'avatar';
+    } else {
+      badgeEl.className = 'posto-badge is-hidden';
+      definirVisibilidade(detalheEl, false);
+      avatarBox.className = 'avatar';
+    }
+
+    if (avatarUrl) {
+      avatarBox.innerHTML = `<img src="${escaparHTML(avatarUrl)}" alt="Foto de perfil">`;
+    } else {
+      avatarBox.innerText = postoInfo
+        ? postoInfo.sigla
+        : (nome.split(' ').filter(Boolean).slice(0, 2).map((p) => (p.at(0) || '').toUpperCase()).join('') || 'DB');
+    }
   }
 
-  if (avatarUrl) {
-    avatarBox.innerHTML = `<img src="${escaparHTML(avatarUrl)}" alt="Foto de perfil">`;
-  } else {
-    avatarBox.innerText = postoInfo
-      ? postoInfo.sigla
-      : (nome.split(' ').filter(Boolean).slice(0, 2).map((p) => (p.at(0) || '').toUpperCase()).join('') || 'DB');
-  }
+  const inputNome = /** @type {HTMLInputElement | null} */ (document.getElementById('input-nome'));
+  const selectPosto = /** @type {HTMLSelectElement | null} */ (document.getElementById('select-posto'));
+  const inputEmb = /** @type {HTMLInputElement | null} */ (document.getElementById('input-embarcacao'));
+  const inputEmp = /** @type {HTMLInputElement | null} */ (document.getElementById('input-empresa'));
+  const inputAdm = /** @type {HTMLInputElement | null} */ (document.getElementById('input-admissao'));
+  const inputTrab = /** @type {HTMLInputElement | null} */ (document.getElementById('input-dias-trabalho'));
+  const inputFolg = /** @type {HTMLInputElement | null} */ (document.getElementById('input-dias-folga'));
 
-  /** @type {HTMLInputElement} */ (document.getElementById('input-nome')).value = perfil?.nome_exibicao || '';
-  /** @type {HTMLSelectElement} */ (document.getElementById('select-posto')).value = normalizarCodigoPosto(perfil?.posto);
-  /** @type {HTMLInputElement} */ (document.getElementById('input-embarcacao')).value = perfil?.embarcacao || '';
-  /** @type {HTMLInputElement} */ (document.getElementById('input-empresa')).value = perfil?.empresa || '';
-  /** @type {HTMLInputElement} */ (document.getElementById('input-admissao')).value = perfil?.data_admissao || '';
-  /** @type {HTMLInputElement} */ (document.getElementById('input-dias-trabalho')).value = String(diasTrab);
-  /** @type {HTMLInputElement} */ (document.getElementById('input-dias-folga')).value = String(diasFolg);
+  if (inputNome) inputNome.value = perfil?.nome_exibicao || '';
+  if (selectPosto) selectPosto.value = normalizarCodigoPosto(perfil?.posto);
+  if (inputEmb) inputEmb.value = perfil?.embarcacao || '';
+  if (inputEmp) inputEmp.value = perfil?.empresa || '';
+  if (inputAdm) inputAdm.value = perfil?.data_admissao || '';
+  if (inputTrab) inputTrab.value = String(diasTrab);
+  if (inputFolg) inputFolg.value = String(diasFolg);
 
   const obsInput = /** @type {HTMLInputElement | null} */ (document.getElementById('observacao'));
   const editIdInput = /** @type {HTMLInputElement | null} */ (document.getElementById('edit-id'));
   if (obsInput && !editIdInput?.value) {
     obsInput.placeholder = embarcacao ? `${embarcacao} · Barcarena, etc.` : 'Barcarena, comboio, etc.';
+  }
+}
+
+function sincronizarAriaToggleSecoes() {
+  const perfilForm = document.getElementById('perfil-form');
+  const contaForm = document.getElementById('conta-form');
+  const btnPerfil = document.getElementById('btn-toggle-perfil');
+  const btnConta = document.getElementById('btn-toggle-conta');
+
+  if (btnPerfil && perfilForm) {
+    btnPerfil.setAttribute('aria-expanded', String(!perfilForm.classList.contains('is-hidden')));
+  }
+  if (btnConta && contaForm) {
+    btnConta.setAttribute('aria-expanded', String(!contaForm.classList.contains('is-hidden')));
   }
 }
 
@@ -203,14 +366,16 @@ export function alternarFormularioSecao(alvo) {
   if (!perfilForm || !contaForm) return;
 
   if (alvo === 'perfil') {
-    const abrindo = perfilForm.style.display === 'none';
-    perfilForm.style.display = abrindo ? 'grid' : 'none';
-    if (abrindo) contaForm.style.display = 'none';
+    const abrindo = perfilForm.classList.contains('is-hidden');
+    definirVisibilidade(perfilForm, abrindo);
+    if (abrindo) definirVisibilidade(contaForm, false);
   } else if (alvo === 'conta') {
-    const abrindo = contaForm.style.display === 'none';
-    contaForm.style.display = abrindo ? 'grid' : 'none';
-    if (abrindo) perfilForm.style.display = 'none';
+    const abrindo = contaForm.classList.contains('is-hidden');
+    definirVisibilidade(contaForm, abrindo);
+    if (abrindo) definirVisibilidade(perfilForm, false);
   }
+
+  sincronizarAriaToggleSecoes();
 }
 
 /**
@@ -224,14 +389,14 @@ export function abrirFormularioSecaoUI(alvo, { mensagem = '', focarNovaSenha = f
   if (!perfilForm || !contaForm) return;
 
   if (alvo === 'perfil') {
-    perfilForm.style.display = 'grid';
-    contaForm.style.display = 'none';
+    definirVisibilidade(perfilForm, true);
+    definirVisibilidade(contaForm, false);
     const inputNome = /** @type {HTMLInputElement | null} */ (document.getElementById('input-nome'));
     inputNome?.focus();
     perfilForm.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
   } else if (alvo === 'conta') {
-    contaForm.style.display = 'grid';
-    perfilForm.style.display = 'none';
+    definirVisibilidade(contaForm, true);
+    definirVisibilidade(perfilForm, false);
     const msgEl = document.getElementById('conta-msg');
     if (msgEl && mensagem) {
       msgEl.innerText = mensagem;
@@ -242,22 +407,30 @@ export function abrirFormularioSecaoUI(alvo, { mensagem = '', focarNovaSenha = f
     }
     contaForm.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
   }
+
+  sincronizarAriaToggleSecoes();
 }
 
 export function fecharFormulariosPerfilEConta() {
-  const perfilForm = document.getElementById('perfil-form');
-  const contaForm = document.getElementById('conta-form');
-  if (perfilForm) perfilForm.style.display = 'none';
-  if (contaForm) contaForm.style.display = 'none';
+  definirVisibilidade(document.getElementById('perfil-form'), false);
+  definirVisibilidade(document.getElementById('conta-form'), false);
+  sincronizarAriaToggleSecoes();
 }
 
 export function renderizarMetricasUI(metricas) {
-  document.getElementById('total-trabalhado').innerText = `${metricas.diasTrabalhados}d`;
-  document.getElementById('folgas-geradas').innerText = `${metricas.folgasGeradas}d`;
-  document.getElementById('folgas-gozadas').innerText = `${metricas.folgasGozadas}d`;
+  const trabEl = document.getElementById('total-trabalhado');
+  const geradasEl = document.getElementById('folgas-geradas');
+  const gozadasEl = document.getElementById('folgas-gozadas');
   const saldoEl = document.getElementById('saldo-folga');
-  saldoEl.innerText = `${metricas.saldo}d`;
-  saldoEl.style.color = metricas.saldo < 0 ? 'var(--negative)' : 'var(--positive)';
+
+  if (trabEl) trabEl.innerText = `${metricas.diasTrabalhados}d`;
+  if (geradasEl) geradasEl.innerText = `${metricas.folgasGeradas}d`;
+  if (gozadasEl) gozadasEl.innerText = `${metricas.folgasGozadas}d`;
+  if (saldoEl) {
+    saldoEl.innerText = `${metricas.saldo}d`;
+    saldoEl.classList.toggle('metric-value-negative', metricas.saldo < 0);
+    saldoEl.classList.toggle('metric-value-positive', metricas.saldo >= 0);
+  }
 }
 
 export function renderizarTabelaEscalasUI(registros, limite = LIMITE_PAGINACAO_TABELA) {
@@ -270,11 +443,11 @@ export function renderizarTabelaEscalasUI(registros, limite = LIMITE_PAGINACAO_T
   tbody.innerHTML = '';
 
   if (!Array.isArray(registros) || registros.length === 0) {
-    if (semRegistros) semRegistros.style.display = 'block';
+    definirVisibilidade(semRegistros, true);
     return;
   }
 
-  if (semRegistros) semRegistros.style.display = 'none';
+  definirVisibilidade(semRegistros, false);
 
   const fatia = registros.slice(0, limite);
   const fragmento = document.createDocumentFragment();
@@ -294,7 +467,7 @@ export function renderizarTabelaEscalasUI(registros, limite = LIMITE_PAGINACAO_T
 
     tr.innerHTML = `
       <td data-label="Tipo">
-        <div style="display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+        <div class="tipo-cell-wrap">
           <span class="tag">${escaparHTML(item.tipo)}</span>
           ${badgeStatus}
         </div>
@@ -317,7 +490,7 @@ export function renderizarTabelaEscalasUI(registros, limite = LIMITE_PAGINACAO_T
     const trMais = document.createElement('tr');
     const restantes = registros.length - limite;
     trMais.innerHTML = `
-      <td colspan="6" style="text-align: center;">
+      <td colspan="6" class="table-cell-center">
         <button type="button" class="btn-secondary btn-mostrar-mais-escalas">
           Mostrar mais (${restantes} restante${restantes === 1 ? '' : 's'})
         </button>
@@ -343,7 +516,7 @@ export function renderizarBannerPrevisaoUI({ previsao, regraEscala, hojeTemRegis
 
   const badgeFolga = previsao.temFolgaHoje
     ? 'Em folga'
-    : previsao.diasParaFolga < 0
+    : previsao.diasParaFolga !== null && previsao.diasParaFolga < 0
       ? 'Prevista vencida'
       : formatarContagemDias(previsao.diasParaFolga);
 
@@ -384,12 +557,54 @@ export function renderizarAvisoFolgaPendenteUI(previsao) {
   if (!avisoEl || !textoEl) return;
 
   if (!previsao?.chegouOuPassouPrevisao) {
-    avisoEl.style.display = 'none';
+    definirVisibilidade(avisoEl, false);
     return;
   }
 
-  textoEl.textContent = `A previsão de folga era ${formatarDataBR(previsao.inicioProximaFolga)}, mas ainda não há registro de Folga lançado. Se você já pegou folga, marque abaixo; senão, o ciclo segue atualizado.`;
-  avisoEl.style.display = 'block';
+  textoEl.textContent = `A previsão de folga era ${formatarDataBR(previsao.inicioProximaFolga || '')}, mas ainda não há registro de Folga lançado. Se você já pegou folga, marque abaixo; senão, o ciclo segue atualizado.`;
+  definirVisibilidade(avisoEl, true);
+}
+
+/**
+ * Permite navegar pelos dias do calendário com setas direcionais (Home/End/Arrow*).
+ * @param {KeyboardEvent} event
+ * @param {HTMLElement} grid
+ * @param {number} indiceDia
+ */
+function tratarTecladoDiaCalendario(event, grid, indiceDia) {
+  const botoes = /** @type {HTMLButtonElement[]} */ (
+    Array.from(grid.querySelectorAll('.cal-day-trigger'))
+  );
+  if (botoes.length === 0) return;
+
+  let proximoIndice = -1;
+  switch (event.key) {
+    case 'ArrowRight':
+      proximoIndice = Math.min(botoes.length - 1, indiceDia + 1);
+      break;
+    case 'ArrowLeft':
+      proximoIndice = Math.max(0, indiceDia - 1);
+      break;
+    case 'ArrowDown':
+      proximoIndice = Math.min(botoes.length - 1, indiceDia + 7);
+      break;
+    case 'ArrowUp':
+      proximoIndice = Math.max(0, indiceDia - 7);
+      break;
+    case 'Home':
+      proximoIndice = 0;
+      break;
+    case 'End':
+      proximoIndice = botoes.length - 1;
+      break;
+    default:
+      return;
+  }
+
+  if (proximoIndice >= 0 && proximoIndice !== indiceDia) {
+    event.preventDefault();
+    botoes[proximoIndice]?.focus();
+  }
 }
 
 export function renderizarCalendarioUI({
@@ -413,6 +628,7 @@ export function renderizarCalendarioUI({
   ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'].forEach((d) => {
     const el = document.createElement('div');
     el.className = 'cal-dow';
+    el.setAttribute('aria-hidden', 'true');
     el.innerText = d;
     grid.appendChild(el);
   });
@@ -423,6 +639,7 @@ export function renderizarCalendarioUI({
   for (let i = 0; i < primeiroDiaSemana; i++) {
     const vazio = document.createElement('div');
     vazio.className = 'cal-day cal-day-empty';
+    vazio.setAttribute('aria-hidden', 'true');
     grid.appendChild(vazio);
   }
 
@@ -452,13 +669,11 @@ export function renderizarCalendarioUI({
 
     const celula = document.createElement('div');
     celula.className = 'cal-day';
+    celula.dataset.iso = iso;
     if (iso === hojeIsoRef) celula.classList.add('is-hoje');
-    celula.style.cursor = 'pointer';
-    celula.addEventListener('click', () => {
-      if (typeof onSelecionarDia === 'function') onSelecionarDia(iso);
-    });
 
     let subtexto = '';
+    let textoCompleto = '';
     if (reg) {
       if (reg.tipo === 'Atestado' || reg.temAtestado) {
         celula.classList.add('is-atestado');
@@ -466,7 +681,7 @@ export function renderizarCalendarioUI({
         celula.classList.add(mapaClasse[reg.tipo]);
       }
 
-      const textoCompleto = reg.tipo === 'PrevTrabalho'
+      textoCompleto = reg.tipo === 'PrevTrabalho'
         ? 'Prev. Trabalho'
         : reg.tipo === 'PrevFolga'
           ? 'Prev. Folga'
@@ -488,7 +703,29 @@ export function renderizarCalendarioUI({
       }
     }
 
-    celula.innerHTML = `<span class="cal-day-num">${dia}</span><span class="cal-day-label">${escaparHTML(subtexto)}</span>`;
+    const dataFormatada = formatarDataBR(iso);
+    const resumoAria = textoCompleto || 'Sem lançamento';
+    const triggerDia = document.createElement('button');
+    triggerDia.type = 'button';
+    triggerDia.className = 'cal-day-trigger';
+    triggerDia.dataset.iso = iso;
+    triggerDia.setAttribute(
+      'aria-label',
+      `${dataFormatada}${iso === hojeIsoRef ? ' (hoje)' : ''} — ${resumoAria}. Abrir registro`
+    );
+    if (iso === hojeIsoRef) {
+      triggerDia.setAttribute('aria-current', 'date');
+    }
+    triggerDia.innerHTML = `<span class="cal-day-num">${dia}</span><span class="cal-day-label">${escaparHTML(subtexto)}</span>`;
+
+    const indiceDia = dia - 1;
+    triggerDia.addEventListener('click', () => {
+      if (typeof onSelecionarDia === 'function') onSelecionarDia(iso);
+    });
+    triggerDia.addEventListener('keydown', (event) => {
+      tratarTecladoDiaCalendario(event, grid, indiceDia);
+    });
+    celula.appendChild(triggerDia);
 
     const ehFolgaReal = Boolean(reg && reg.tipo === 'Folga' && reg.real === true);
     const dataMinimaFolga = hojeJaTrabalhou ? iso > hojeIsoRef : iso >= hojeIsoRef;
@@ -498,6 +735,7 @@ export function renderizarCalendarioUI({
       btnFolgaDia.type = 'button';
       btnFolgaDia.className = 'cal-btn-folga';
       btnFolgaDia.innerText = '+ Folga';
+      btnFolgaDia.setAttribute('aria-label', `Marcar folga em ${dataFormatada}`);
       btnFolgaDia.addEventListener('click', (ev) => {
         ev.stopPropagation();
         if (typeof onMarcarFolgaDia === 'function') onMarcarFolgaDia(iso);
@@ -514,13 +752,13 @@ export function selecionarTipoRegistroUI(tipo) {
   if (inputTipo) inputTipo.value = tipo;
 
   document.querySelectorAll('#tipo-chips .tipo-chip').forEach((btn) => {
-    btn.classList.toggle('active', /** @type {HTMLElement} */ (btn).dataset.tipo === tipo);
+    const ativo = /** @type {HTMLElement} */ (btn).dataset.tipo === tipo;
+    btn.classList.toggle('active', ativo);
+    btn.setAttribute('aria-pressed', String(ativo));
   });
 
   const avisoLgpd = document.getElementById('aviso-privacidade-atestado');
-  if (avisoLgpd) {
-    avisoLgpd.style.display = tipo === 'Atestado' ? 'block' : 'none';
-  }
+  definirVisibilidade(avisoLgpd, tipo === 'Atestado');
 }
 
 /**
@@ -534,16 +772,24 @@ export function atualizarAvisoExtensaoTrabalhoUI({ visivel, descricao = '' }) {
   if (!bloco || !texto || !check) return;
 
   if (!visivel) {
-    bloco.style.display = 'none';
+    definirVisibilidade(bloco, false);
     check.checked = false;
     texto.textContent = '';
     return;
   }
 
   texto.textContent = descricao;
-  bloco.style.display = 'block';
+  definirVisibilidade(bloco, true);
 }
 
+/**
+ * @param {{
+ *   dataInicialISO?: string,
+ *   tipoInicial?: string,
+ *   embarcacaoPadrao?: string,
+ *   onAtualizarModal?: (() => void) | null
+ * }} [params]
+ */
 export function abrirModalNovoRegistroUI({
   dataInicialISO = obterHojeISO(),
   tipoInicial = 'Porto',
@@ -552,22 +798,35 @@ export function abrirModalNovoRegistroUI({
 } = {}) {
   resetarModalRegistroUI(embarcacaoPadrao);
   selecionarTipoRegistroUI(tipoInicial);
-  /** @type {HTMLInputElement} */ (document.getElementById('data_inicio')).value = dataInicialISO;
-  /** @type {HTMLInputElement} */ (document.getElementById('data_fim')).value = dataInicialISO;
+  const inputInicio = /** @type {HTMLInputElement | null} */ (document.getElementById('data_inicio'));
+  const inputFim = /** @type {HTMLInputElement | null} */ (document.getElementById('data_fim'));
+  if (inputInicio) inputInicio.value = dataInicialISO;
+  if (inputFim) inputFim.value = dataInicialISO;
 
   if (typeof onAtualizarModal === 'function') onAtualizarModal();
-  document.getElementById('modal-registro').classList.add('is-open');
+  ativarModalComFoco();
 }
 
+/**
+ * @param {Record<string, any> | null} item
+ * @param {{ onAtualizarModal?: (() => void) | null }} [opcoes]
+ */
 export function abrirModalEdicaoRegistroUI(item, { onAtualizarModal = null } = {}) {
   if (!item) return;
 
   resetarModalRegistroUI('');
-  /** @type {HTMLInputElement} */ (document.getElementById('edit-id')).value = String(item.id);
+  const inputEditId = /** @type {HTMLInputElement | null} */ (document.getElementById('edit-id'));
+  const inputInicio = /** @type {HTMLInputElement | null} */ (document.getElementById('data_inicio'));
+  const inputFim = /** @type {HTMLInputElement | null} */ (document.getElementById('data_fim'));
+  const inputObs = /** @type {HTMLInputElement | null} */ (document.getElementById('observacao'));
+  const formTitulo = document.getElementById('form-titulo');
+  const btnSalvar = document.getElementById('btn-salvar');
+
+  if (inputEditId) inputEditId.value = String(item.id);
   selecionarTipoRegistroUI(item.tipo);
-  /** @type {HTMLInputElement} */ (document.getElementById('data_inicio')).value = item.data_inicio;
-  /** @type {HTMLInputElement} */ (document.getElementById('data_fim')).value = item.data_fim;
-  /** @type {HTMLInputElement} */ (document.getElementById('observacao')).value = item.observacao || '';
+  if (inputInicio) inputInicio.value = item.data_inicio;
+  if (inputFim) inputFim.value = item.data_fim;
+  if (inputObs) inputObs.value = item.observacao || '';
 
   const avisoConflito = document.getElementById('aviso-conflito-modal');
   const avisoConflitoTexto = document.getElementById('aviso-conflito-modal-texto');
@@ -575,43 +834,55 @@ export function abrirModalEdicaoRegistroUI(item, { onAtualizarModal = null } = {
     avisoConflitoTexto.textContent =
       item.motivoErroNegocio ||
       'Este período colide com outro registro já salvo no servidor. Ajuste as datas abaixo e salve para reenviar.';
-    avisoConflito.style.display = 'block';
-    document.getElementById('form-titulo').innerText = 'Resolver conflito de escala';
-    document.getElementById('btn-salvar').innerText = 'Salvar e reenviar';
+    definirVisibilidade(avisoConflito, true);
+    if (formTitulo) formTitulo.innerText = 'Resolver conflito de escala';
+    if (btnSalvar) btnSalvar.innerText = 'Salvar e reenviar';
   } else {
-    document.getElementById('form-titulo').innerText = 'Editar registro';
-    document.getElementById('btn-salvar').innerText = 'Atualizar';
+    if (formTitulo) formTitulo.innerText = 'Editar registro';
+    if (btnSalvar) btnSalvar.innerText = 'Atualizar';
   }
 
   if (typeof onAtualizarModal === 'function') onAtualizarModal();
-  document.getElementById('modal-registro').classList.add('is-open');
+  ativarModalComFoco();
 }
 
 export function fecharModalRegistroUI(embarcacaoPadrao = '') {
-  document.getElementById('modal-registro').classList.remove('is-open');
+  const modal = document.getElementById('modal-registro');
+  const estavaAberto = Boolean(modal?.classList.contains('is-open'));
+  modal?.classList.remove('is-open');
+  definirFundoInertModal(false);
   resetarModalRegistroUI(embarcacaoPadrao);
+
+  if (estavaAberto) {
+    const destino =
+      elementoFocoAnteriorModal && elementoFocoAnteriorModal.isConnected
+        ? elementoFocoAnteriorModal
+        : document.getElementById('btn-novo-registro');
+    elementoFocoAnteriorModal = null;
+    if (destino instanceof HTMLElement && !destino.closest('.is-hidden')) {
+      destino.focus();
+    }
+  } else {
+    elementoFocoAnteriorModal = null;
+  }
 }
 
 export function resetarModalRegistroUI(embarcacaoPadrao = '') {
   const form = /** @type {HTMLFormElement | null} */ (document.getElementById('escala-form'));
   if (form) form.reset();
 
-  /** @type {HTMLInputElement} */ (document.getElementById('edit-id')).value = '';
+  const inputEditId = /** @type {HTMLInputElement | null} */ (document.getElementById('edit-id'));
+  if (inputEditId) inputEditId.value = '';
   selecionarTipoRegistroUI('Porto');
 
-  const avisoLgpd = document.getElementById('aviso-privacidade-atestado');
-  if (avisoLgpd) {
-    avisoLgpd.style.display = 'none';
-  }
-
-  const avisoConflito = document.getElementById('aviso-conflito-modal');
-  if (avisoConflito) {
-    avisoConflito.style.display = 'none';
-  }
+  definirVisibilidade(document.getElementById('aviso-privacidade-atestado'), false);
+  definirVisibilidade(document.getElementById('aviso-conflito-modal'), false);
 
   atualizarAvisoExtensaoTrabalhoUI({ visivel: false });
-  document.getElementById('form-titulo').innerText = 'Novo registro';
-  document.getElementById('btn-salvar').innerText = 'Salvar registro';
+  const formTitulo = document.getElementById('form-titulo');
+  const btnSalvar = document.getElementById('btn-salvar');
+  if (formTitulo) formTitulo.innerText = 'Novo registro';
+  if (btnSalvar) btnSalvar.innerText = 'Salvar registro';
 
   const obsInput = /** @type {HTMLInputElement | null} */ (document.getElementById('observacao'));
   if (obsInput) {
@@ -629,7 +900,7 @@ export function alternarPainelFrotaUI(ehGestor, resumoPapel = '') {
   const subtitulo = document.getElementById('frota-subtitulo');
   if (!secao) return;
 
-  secao.style.display = ehGestor ? 'block' : 'none';
+  definirVisibilidade(secao, Boolean(ehGestor));
   if (ehGestor && subtitulo && resumoPapel) {
     subtitulo.textContent = `${resumoPapel} · Motivos clínicos de atestados são ocultados pela LGPD (Art. 11).`;
   }
@@ -658,9 +929,7 @@ export function renderizarTabelaFrotaUI({
   const selectEmb = /** @type {HTMLSelectElement | null} */ (document.getElementById('filtro-frota-embarcacao'));
   if (!tbody) return;
 
-  if (avisoOffline) {
-    avisoOffline.style.display = offline ? 'block' : 'none';
-  }
+  definirVisibilidade(avisoOffline, Boolean(offline));
 
   if (selectEmb) {
     const embarcs = [...new Set(registros.map((r) => (r.embarcacao || '').trim()).filter(Boolean))].sort();
@@ -685,7 +954,7 @@ export function renderizarTabelaFrotaUI({
 
     const renderListaRendicao = (lista) => {
       if (lista.length === 0) {
-        return `<p style="margin:6px 0 0; font-size:0.82rem; color:#94a3b8;">Nenhuma rendição prevista neste horizonte.</p>`;
+        return `<p class="radar-empty-text">Nenhuma rendição prevista neste horizonte.</p>`;
       }
       return `<ul class="radar-lista">
         ${lista.map((r) => {
@@ -694,9 +963,9 @@ export function renderizarTabelaFrotaUI({
           return `<li>
             <div>
               <strong>${escaparHTML(r.nome)}</strong>${postoTag} · <span>${escaparHTML(r.embarcacao)}</span><br>
-              <span style="color:#94a3b8; font-size:0.79rem;">Fecha ${r.diasTotais}d em ${formatarDataBR(r.dataFim)}</span>
+              <span class="radar-item-meta">Fecha ${r.diasTotais}d em ${formatarDataBR(r.dataFim)}</span>
             </div>
-            <span style="font-variant-numeric: tabular-nums; white-space: nowrap; font-size: 0.78rem; color: #cbd5e1;">${prazo}</span>
+            <span class="radar-item-prazo">${prazo}</span>
           </li>`;
         }).join('')}
       </ul>`;
@@ -704,7 +973,7 @@ export function renderizarTabelaFrotaUI({
 
     const renderListaTerra = (lista) => {
       if (lista.length === 0) {
-        return `<p style="margin:6px 0 0; font-size:0.82rem; color:#94a3b8;">Nenhum tripulante concluindo folga nos próximos dias.</p>`;
+        return `<p class="radar-empty-text">Nenhum tripulante concluindo folga nos próximos dias.</p>`;
       }
       return `<ul class="radar-lista">
         ${lista.map((t) => {
@@ -717,9 +986,9 @@ export function renderizarTabelaFrotaUI({
           return `<li>
             <div>
               <strong>${escaparHTML(t.nome)}</strong>${postoTag}<br>
-              <span style="color:#86efac; font-size:0.79rem;">Apto para rendição</span>
+              <span class="radar-item-apto">Apto para rendição</span>
             </div>
-            <span style="font-variant-numeric: tabular-nums; white-space: nowrap; font-size: 0.78rem; color: #cbd5e1;">${statusFolga}</span>
+            <span class="radar-item-prazo">${statusFolga}</span>
           </li>`;
         }).join('')}
       </ul>`;
@@ -791,7 +1060,7 @@ export function renderizarTabelaFrotaUI({
   tbody.innerHTML = '';
 
   if (filtrados.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; color:#94a3b8;">Nenhum registro encontrado para os filtros selecionados.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="7" class="table-cell-muted">Nenhum registro encontrado para os filtros selecionados.</td></tr>`;
     return;
   }
 
@@ -801,7 +1070,7 @@ export function renderizarTabelaFrotaUI({
   for (const item of fatia) {
     const tr = document.createElement('tr');
     const nome = escaparHTML(item.nome_exibicao || 'Tripulante');
-    const posto = item.posto ? ` <span class="tag" style="font-size:0.72rem; padding:1px 6px;">${escaparHTML(normalizarCodigoPosto(item.posto))}</span>` : '';
+    const posto = item.posto ? ` <span class="tag tag-compact">${escaparHTML(normalizarCodigoPosto(item.posto))}</span>` : '';
     const embarcacao = escaparHTML(item.embarcacao || '—');
     const obsHtml = item.tipo === 'Atestado'
       ? `<span class="badge-lgpd">Sigilo médico (LGPD)</span>`
@@ -823,7 +1092,7 @@ export function renderizarTabelaFrotaUI({
     const trMais = document.createElement('tr');
     const restantes = filtrados.length - limite;
     trMais.innerHTML = `
-      <td colspan="7" style="text-align: center;">
+      <td colspan="7" class="table-cell-center">
         <button type="button" class="btn-secondary btn-mostrar-mais-frota">
           Mostrar mais (${restantes} restante${restantes === 1 ? '' : 's'})
         </button>
@@ -854,7 +1123,7 @@ export function alternarPainelEquipeUI(ehAdmin, nomeOrganizacao = '') {
   const subtitulo = document.getElementById('equipe-subtitulo');
   if (!secao) return;
 
-  secao.style.display = ehAdmin ? 'block' : 'none';
+  definirVisibilidade(secao, Boolean(ehAdmin));
   if (ehAdmin && subtitulo && nomeOrganizacao) {
     subtitulo.textContent = `${nomeOrganizacao} · Gerencie os níveis de acesso da tripulação`;
   }
@@ -882,7 +1151,7 @@ export function renderizarTabelaEquipeUI(membros, currentUserId, termoBusca = ''
   });
 
   if (filtrados.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="4" style="text-align:center; color:#94a3b8;">Nenhum colaborador encontrado para o filtro informado.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="4" class="table-cell-muted">Nenhum colaborador encontrado para o filtro informado.</td></tr>`;
     return;
   }
 
@@ -912,7 +1181,7 @@ export function renderizarTabelaEquipeUI(membros, currentUserId, termoBusca = ''
     const nome = escaparHTML(nomeBruto);
     const iniciais = escaparHTML(obterIniciais(nomeBruto));
     const posto = m.posto
-      ? `<span class="tag" style="font-size:0.72rem; padding:1px 6px;">${escaparHTML(normalizarCodigoPosto(m.posto))}</span>`
+      ? `<span class="tag tag-compact">${escaparHTML(normalizarCodigoPosto(m.posto))}</span>`
       : '';
     const embarcacao = escaparHTML(m.embarcacao || '—');
     const metaPapel = obterMetaPapel(m.papel);
@@ -934,10 +1203,13 @@ export function renderizarTabelaEquipeUI(membros, currentUserId, termoBusca = ''
         >Protegido</button>`
       : `<button
           type="button"
-          class="btn-primary btn-salvar-papel"
-          style="padding: 6px 12px; font-size: 0.82rem; min-width: 96px;"
+          class="btn-primary btn-salvar-papel btn-salvar-papel-ativo"
           data-membro-id="${escaparHTML(m.membro_id)}"
         >Salvar</button>`;
+
+    const ariaLabelSelect = ehProprioUsuario
+      ? 'Papel protegido na sessão atual'
+      : `Papel de acesso de ${nome}`;
 
     return `
       <tr class="${ehProprioUsuario ? 'admin-row-current-user' : ''}" data-membro-id="${escaparHTML(m.membro_id)}">
@@ -960,7 +1232,8 @@ export function renderizarTabelaEquipeUI(membros, currentUserId, termoBusca = ''
             <select
               class="select-papel-membro btn-secondary ${ehProprioUsuario ? 'select-locked' : ''}"
               data-membro-id="${escaparHTML(m.membro_id)}"
-              ${ehProprioUsuario ? 'disabled aria-label="Papel protegido na sessão atual"' : ''}
+              aria-label="${ariaLabelSelect}"
+              ${ehProprioUsuario ? 'disabled' : ''}
             >
               <option value="tripulante" ${m.papel === 'tripulante' ? 'selected' : ''}>Tripulante (Escala pessoal)</option>
               <option value="comandante" ${m.papel === 'comandante' ? 'selected' : ''}>Comandante (Visão da Frota)</option>

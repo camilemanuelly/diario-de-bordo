@@ -1,5 +1,5 @@
-const CACHE_NAME = 'diario-bordo-shell-v9';
-const SUPABASE_SDK_URL = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2';
+const CACHE_NAME = 'diario-bordo-shell-v10';
+const SUPABASE_SDK_URL = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.min.js';
 const ASSETS_ESTATICOS = [
   './',
   './index.html',
@@ -55,7 +55,7 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
-  const ehSdkSupabase = request.url.startsWith(SUPABASE_SDK_URL);
+  const ehSdkSupabase = request.url === SUPABASE_SDK_URL;
 
   // Nunca intercepta chamadas de dados/auth do Supabase nem outras origens não cacheadas
   if (url.hostname.endsWith('.supabase.co') || (url.origin !== self.location.origin && !ehSdkSupabase)) {

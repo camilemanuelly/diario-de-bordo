@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.supabase.co; connect-src 'self' https://*.supabase.co wss://*.supabase.co; font-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self';">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self'; img-src 'self' data: blob: https://*.supabase.co; connect-src 'self' https://*.supabase.co wss://*.supabase.co; font-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self';">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="theme-color" content="#061225">
 <meta name="mobile-web-app-capable" content="yes">
@@ -13,18 +13,18 @@
 <link rel="manifest" href="manifest.json">
 <link rel="stylesheet" href="css/styles.css">
 <title>Diário de Bordo</title>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.min.js" integrity="sha384-xPlYsSCG/gQjLwknZeAPdZpraBh7KIZ+GVbdBo3yzz8sCINvO7Kj215CUGYANena" crossorigin="anonymous"></script>
 </head>
 <body>
 
 <div id="toast-container" role="region" aria-live="assertive" aria-label="Avisos do sistema"></div>
 
 <div class="page">
-  <div id="offline-banner" class="offline-banner" role="status" aria-live="polite">
+  <div id="offline-banner" class="offline-banner is-hidden" role="status" aria-live="polite">
     <span id="offline-banner-texto"></span>
   </div>
 
-  <div id="conflito-sync-banner" class="aviso-folga-pendente" role="alert" style="display: none;">
+  <div id="conflito-sync-banner" class="aviso-folga-pendente is-hidden" role="alert">
     <div class="aviso-folga-conteudo">
       <div>
         <strong class="aviso-folga-titulo" id="conflito-sync-titulo">Conflito de sincronização pendente</strong>
@@ -32,7 +32,7 @@
       </div>
       <div class="aviso-folga-acoes">
         <button type="button" id="btn-resolver-conflito-topo" class="btn-danger">Resolver conflito agora</button>
-        <button type="button" id="btn-descartar-conflito-topo" class="btn-secondary" style="display: none;">Descartar e restaurar</button>
+        <button type="button" id="btn-descartar-conflito-topo" class="btn-secondary is-hidden">Descartar e restaurar</button>
       </div>
     </div>
   </div>
@@ -50,9 +50,9 @@
     <h1 class="auth-title">Diário de Bordo</h1>
     <p class="auth-subtitle">Acesse sua conta para registrar embarques, folgas e previsões</p>
 
-    <div class="auth-tabs">
-      <button type="button" id="tab-login" class="btn-active-tab">Entrar</button>
-      <button type="button" id="tab-signup" class="btn-secondary">Criar conta</button>
+    <div class="auth-tabs" role="tablist" aria-label="Modo de acesso">
+      <button type="button" id="tab-login" class="btn-active-tab" role="tab" aria-selected="true" aria-controls="auth-form">Entrar</button>
+      <button type="button" id="tab-signup" class="btn-secondary" role="tab" aria-selected="false" aria-controls="auth-form">Criar conta</button>
     </div>
 
     <form id="auth-form" class="auth-stack">
@@ -69,10 +69,10 @@
       </div>
       <button type="submit" class="auth-submit" id="auth-submit">Entrar</button>
     </form>
-    <div id="auth-msg" class="auth-msg"></div>
+    <div id="auth-msg" class="auth-msg" role="status" aria-live="polite"></div>
   </section>
 
-  <div id="app-view" style="display: none;">
+  <div id="app-view" class="is-hidden">
     <header class="top-bar">
       <div class="top-bar-brand">
         <div class="brand-badge">
@@ -98,12 +98,12 @@
           <div>
             <div class="profile-title-row">
               <h2 class="profile-name" id="perfil-nome-exibicao">Sem nome definido</h2>
-              <span class="posto-badge" id="perfil-posto-badge" style="display: none;"></span>
+              <span class="posto-badge is-hidden" id="perfil-posto-badge"></span>
             </div>
-            <div class="posto-subline" id="perfil-posto-detalhe" style="display: none;"></div>
+            <div class="posto-subline is-hidden" id="perfil-posto-detalhe"></div>
             <div class="profile-details">
               <span id="perfil-empresa">Empresa: —</span>
-              <span class="embarcacao-pill" id="perfil-embarcacao-badge" style="display: none;"></span>
+              <span class="embarcacao-pill is-hidden" id="perfil-embarcacao-badge"></span>
               <span id="perfil-admissao">Admissão: —</span>
               <span class="escala-pill" id="perfil-escala-badge">Escala 10x5</span>
             </div>
@@ -116,6 +116,8 @@
             class="btn-secondary btn-icon"
             title="Editar perfil e escala"
             aria-label="Editar perfil e escala"
+            aria-expanded="false"
+            aria-controls="perfil-form"
           >
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M12 20h9"/>
@@ -129,6 +131,8 @@
             class="btn-secondary btn-icon"
             title="Alterar conta"
             aria-label="Alterar conta"
+            aria-expanded="false"
+            aria-controls="conta-form"
           >
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
@@ -138,7 +142,7 @@
         </div>
       </div>
 
-      <form id="perfil-form" class="profile-form" style="display: none;">
+      <form id="perfil-form" class="profile-form is-hidden">
         <div class="field">
           <label for="input-nome">Nome ou apelido</label>
           <input type="text" id="input-nome" placeholder="Como quer aparecer">
@@ -198,7 +202,7 @@
         </div>
       </form>
 
-      <form id="conta-form" class="profile-form" style="display: none;">
+      <form id="conta-form" class="profile-form is-hidden">
         <div class="conta-atual">
           <span class="label">E-mail atual:</span>
           <strong id="conta-email-atual">—</strong>
@@ -221,11 +225,11 @@
             Copiar diagnóstico do aparelho
           </button>
         </div>
-        <div id="conta-msg" class="form-msg"></div>
+        <div id="conta-msg" class="form-msg" role="status" aria-live="polite"></div>
       </form>
     </section>
 
-    <div id="aviso-folga-pendente" class="aviso-folga-pendente" style="display: none;">
+    <div id="aviso-folga-pendente" class="aviso-folga-pendente is-hidden" role="status">
       <div class="aviso-folga-conteudo">
         <div>
           <strong class="aviso-folga-titulo">A folga prevista já chegou — você pegou folga ou continua trabalhando?</strong>
@@ -238,7 +242,7 @@
       </div>
     </div>
 
-    <section class="metrics">
+    <section class="metrics" aria-label="Resumo de embarques e folgas">
       <div class="metric">
         <div class="metric-label">Tempo total de bordo</div>
         <div class="metric-value" id="total-trabalhado">0d</div>
@@ -259,30 +263,30 @@
 
     <section class="block">
       <div class="cal-header">
-        <h2 class="block-title" style="margin: 0;">Calendário e previsão</h2>
+        <h2 class="block-title block-title-compact">Calendário e previsão</h2>
         <div class="cal-nav">
-          <button type="button" id="btn-mes-anterior" class="btn-secondary">Anterior</button>
-          <span class="cal-month-title" id="cal-titulo"></span>
-          <button type="button" id="btn-mes-proximo" class="btn-secondary">Próximo</button>
+          <button type="button" id="btn-mes-anterior" class="btn-secondary" aria-label="Mês anterior">Anterior</button>
+          <span class="cal-month-title" id="cal-titulo" aria-live="polite"></span>
+          <button type="button" id="btn-mes-proximo" class="btn-secondary" aria-label="Próximo mês">Próximo</button>
         </div>
       </div>
       <div class="forecast-banner" id="forecast-banner">
         <span>Clique em "+ Novo registro" ou em um dia do calendário para lançar um período e gerar sua previsão automática.</span>
       </div>
-      <div class="cal-legend">
-        <span class="legend-item"><span class="dot dot-porto"></span> Porto</span>
-        <span class="legend-item"><span class="dot dot-embarque"></span> Embarque</span>
-        <span class="legend-item"><span class="dot dot-folga"></span> Folga</span>
-        <span class="legend-item"><span class="dot dot-atestado"></span> Atestado</span>
-        <span class="legend-item"><span class="dot dot-prev-trab"></span> Prev. trabalho</span>
-        <span class="legend-item"><span class="dot dot-prev-folga"></span> Prev. folga</span>
+      <div class="cal-legend" aria-label="Legenda do calendário">
+        <span class="legend-item"><span class="dot dot-porto" aria-hidden="true"></span> Porto</span>
+        <span class="legend-item"><span class="dot dot-embarque" aria-hidden="true"></span> Embarque</span>
+        <span class="legend-item"><span class="dot dot-folga" aria-hidden="true"></span> Folga</span>
+        <span class="legend-item"><span class="dot dot-atestado" aria-hidden="true"></span> Atestado</span>
+        <span class="legend-item"><span class="dot dot-prev-trab" aria-hidden="true"></span> Prev. trabalho</span>
+        <span class="legend-item"><span class="dot dot-prev-folga" aria-hidden="true"></span> Prev. folga</span>
       </div>
-      <div class="cal-grid" id="cal-grid"></div>
+      <div class="cal-grid" id="cal-grid" role="region" aria-labelledby="cal-titulo"></div>
     </section>
 
     <section class="block">
       <div class="history-header">
-        <h2 class="block-title" style="margin: 0;">Histórico</h2>
+        <h2 class="block-title block-title-compact">Histórico</h2>
         <button type="button" id="btn-limpar-tudo" class="btn-danger">Limpar todos os registros</button>
       </div>
       <div class="table-wrap">
@@ -294,22 +298,25 @@
               <th>Fim</th>
               <th>Dias</th>
               <th>Observação</th>
-              <th></th>
+              <th>Ações</th>
             </tr>
           </thead>
           <tbody id="lista-escalas">
-            <tr><td colspan="6" style="text-align:center; color:#94a3b8;">Carregando...</td></tr>
+            <tr><td colspan="6" class="table-cell-muted">Carregando...</td></tr>
           </tbody>
         </table>
       </div>
+      <div id="sem-registros" class="empty-state is-hidden" role="status">
+        Nenhum registro lançado ainda. Clique em "+ Novo registro" ou selecione um dia no calendário para começar.
+      </div>
     </section>
 
-    <section id="secao-frota" class="block" style="display: none; border-color: rgba(56, 189, 248, 0.35);">
+    <section id="secao-frota" class="block block-frota is-hidden">
       <div class="frota-header">
         <div class="frota-toolbar">
           <div>
-            <h2 class="block-title" style="margin: 0;">Visão da Frota (Gestão)</h2>
-            <span id="frota-subtitulo" class="meta" style="font-size: 0.82rem;">
+            <h2 class="block-title block-title-compact">Visão da Frota (Gestão)</h2>
+            <span id="frota-subtitulo" class="meta meta-subtitulo">
               Acompanhamento consolidado da tripulação · Dados clínicos protegidos pela LGPD (Art. 11)
             </span>
           </div>
@@ -318,11 +325,13 @@
           </button>
         </div>
 
-        <div class="frota-filtros-grupo">
-          <select id="filtro-frota-embarcacao" class="btn-secondary">
+        <div class="frota-filtros-grupo" role="group" aria-label="Filtros da visão da frota">
+          <label for="filtro-frota-embarcacao" class="sr-only">Filtrar frota por embarcação</label>
+          <select id="filtro-frota-embarcacao" class="btn-secondary" aria-label="Filtrar frota por embarcação">
             <option value="">Todas as embarcações</option>
           </select>
-          <select id="filtro-frota-tipo" class="btn-secondary">
+          <label for="filtro-frota-tipo" class="sr-only">Filtrar frota por status</label>
+          <select id="filtro-frota-tipo" class="btn-secondary" aria-label="Filtrar frota por status">
             <option value="">Todos os status</option>
             <option value="Embarque">Embarque</option>
             <option value="Porto">Porto</option>
@@ -333,7 +342,7 @@
         </div>
       </div>
 
-      <div id="frota-aviso-offline" class="frota-aviso-offline" style="display: none;">
+      <div id="frota-aviso-offline" class="frota-aviso-offline is-hidden" role="status">
         Modo offline: a consulta consolidada da frota exige conexão com o servidor.
       </div>
 
@@ -353,27 +362,29 @@
             </tr>
           </thead>
           <tbody id="lista-escalas-frota">
-            <tr><td colspan="7" style="text-align:center; color:#94a3b8;">Nenhum lançamento da equipe encontrado.</td></tr>
+            <tr><td colspan="7" class="table-cell-muted">Nenhum lançamento da equipe encontrado.</td></tr>
           </tbody>
         </table>
       </div>
     </section>
 
-    <section id="secao-equipe" class="block" style="display: none; border-color: rgba(129, 140, 248, 0.35);">
+    <section id="secao-equipe" class="block block-equipe is-hidden">
       <div class="equipe-header">
         <div class="equipe-toolbar">
           <div>
-            <h2 class="block-title" style="margin: 0;">Equipe e Permissões (Admin)</h2>
-            <span id="equipe-subtitulo" class="meta" style="font-size: 0.82rem;">
+            <h2 class="block-title block-title-compact">Equipe e Permissões (Admin)</h2>
+            <span id="equipe-subtitulo" class="meta meta-subtitulo">
               Gerencie os níveis de acesso dos tripulantes e gestores da organização
             </span>
           </div>
-          <div class="equipe-filtros-grupo">
+          <div class="equipe-filtros-grupo" role="search" aria-label="Filtrar colaboradores da equipe">
+            <label for="filtro-equipe-busca" class="sr-only">Buscar colaborador por nome, posto ou embarcação</label>
             <input
               type="search"
               id="filtro-equipe-busca"
               class="btn-secondary equipe-busca-input"
               placeholder="Buscar por nome, posto ou barco..."
+              aria-label="Buscar colaborador por nome, posto ou embarcação"
             >
             <button type="button" id="btn-atualizar-equipe" class="btn-secondary">Atualizar</button>
           </div>
@@ -398,7 +409,7 @@
             </tr>
           </thead>
           <tbody id="tbody-equipe">
-            <tr><td colspan="4" style="text-align:center; color:#94a3b8;">Carregando equipe...</td></tr>
+            <tr><td colspan="4" class="table-cell-muted">Carregando equipe...</td></tr>
           </tbody>
         </table>
       </div>
@@ -411,76 +422,74 @@
       </svg>
       <span>Novo registro</span>
     </button>
+  </div>
 
-    <div id="modal-registro" class="modal-backdrop">
-      <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="form-titulo">
-        <div class="modal-header">
-          <h2 class="modal-title" id="form-titulo">Novo registro</h2>
-          <button type="button" id="btn-fechar-modal" class="modal-close" aria-label="Fechar">✕</button>
+  <div id="modal-registro" class="modal-backdrop" aria-hidden="true">
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="form-titulo">
+      <div class="modal-header">
+        <h2 class="modal-title" id="form-titulo">Novo registro</h2>
+        <button type="button" id="btn-fechar-modal" class="modal-close" aria-label="Fechar">✕</button>
+      </div>
+
+      <form id="escala-form">
+        <input type="hidden" id="edit-id">
+        <input type="hidden" id="tipo" value="Porto">
+
+        <div
+          id="aviso-conflito-modal"
+          class="alerta-conflito-modal is-hidden"
+          role="alert"
+        >
+          <strong class="alerta-conflito-titulo">Conflito detectado pelo servidor</strong>
+          <span id="aviso-conflito-modal-texto"></span>
         </div>
 
-        <form id="escala-form">
-          <input type="hidden" id="edit-id">
-          <input type="hidden" id="tipo" value="Porto">
+        <div class="field">
+          <span class="field-label" id="label-tipo-lancamento">Tipo de lançamento</span>
+          <div class="tipo-chips" id="tipo-chips" role="group" aria-labelledby="label-tipo-lancamento">
+            <button type="button" class="tipo-chip active" data-tipo="Porto" aria-pressed="true">Porto</button>
+            <button type="button" class="tipo-chip" data-tipo="Embarque" aria-pressed="false">Embarque</button>
+            <button type="button" class="tipo-chip" data-tipo="Folga" aria-pressed="false">Folga</button>
+            <button type="button" class="tipo-chip" data-tipo="Atestado" aria-pressed="false">Atestado</button>
+          </div>
+        </div>
 
-          <div
-            id="aviso-conflito-modal"
-            class="alerta-conflito-modal"
-            style="display: none;"
-            role="alert"
-          >
-            <strong style="display: block; color: #fca5a5; margin-bottom: 2px;">Conflito detectado pelo servidor</strong>
-            <span id="aviso-conflito-modal-texto"></span>
+        <div class="modal-grid">
+          <div class="modal-dates">
+            <div class="field">
+              <label for="data_inicio">Início</label>
+              <input type="date" id="data_inicio" required>
+            </div>
+            <div class="field">
+              <label for="data_fim">Fim</label>
+              <input type="date" id="data_fim" required>
+            </div>
           </div>
 
           <div class="field">
-            <label>Tipo de lançamento</label>
-            <div class="tipo-chips" id="tipo-chips">
-              <button type="button" class="tipo-chip active" data-tipo="Porto">Porto</button>
-              <button type="button" class="tipo-chip" data-tipo="Embarque">Embarque</button>
-              <button type="button" class="tipo-chip" data-tipo="Folga">Folga</button>
-              <button type="button" class="tipo-chip" data-tipo="Atestado">Atestado</button>
-            </div>
+            <label for="observacao">Observação / Embarcação / Porto</label>
+            <input type="text" id="observacao" placeholder="Barcarena, comboio, etc.">
+            <small id="aviso-privacidade-atestado" class="aviso-privacidade-atestado is-hidden">
+              Registros de saúde são protegidos pela LGPD e ocultados da gestão da frota.
+            </small>
           </div>
+        </div>
 
-          <div class="modal-grid">
-            <div class="modal-dates">
-              <div class="field">
-                <label for="data_inicio">Início</label>
-                <input type="date" id="data_inicio" required>
-              </div>
-              <div class="field">
-                <label for="data_fim">Fim</label>
-                <input type="date" id="data_fim" required>
-              </div>
-            </div>
+        <div
+          id="bloco-extensao-trabalho"
+          class="bloco-extensao is-hidden"
+        >
+          <label class="bloco-extensao-label" for="check-estender-trabalho">
+            <input type="checkbox" id="check-estender-trabalho" class="bloco-extensao-checkbox">
+            <span id="texto-extensao-trabalho"></span>
+          </label>
+        </div>
 
-            <div class="field">
-              <label for="observacao">Observação / Embarcação / Porto</label>
-              <input type="text" id="observacao" placeholder="Barcarena, comboio, etc.">
-              <small id="aviso-privacidade-atestado" style="display: none; color: #93c5fd; font-size: 0.78rem; margin-top: 4px;">
-                Registros de saúde são protegidos pela LGPD e ocultados da gestão da frota.
-              </small>
-            </div>
-          </div>
-
-          <div
-            id="bloco-extensao-trabalho"
-            class="bloco-extensao"
-            style="display: none;"
-          >
-            <label style="display: flex; align-items: flex-start; gap: 8px; cursor: pointer; margin: 0;">
-              <input type="checkbox" id="check-estender-trabalho" style="margin-top: 3px;">
-              <span id="texto-extensao-trabalho"></span>
-            </label>
-          </div>
-
-          <div class="modal-footer">
-            <button type="button" id="btn-cancelar-modal" class="btn-secondary">Cancelar</button>
-            <button type="submit" class="btn-primary" id="btn-salvar">Salvar registro</button>
-          </div>
-        </form>
-      </div>
+        <div class="modal-footer">
+          <button type="button" id="btn-cancelar-modal" class="btn-secondary">Cancelar</button>
+          <button type="submit" class="btn-primary" id="btn-salvar">Salvar registro</button>
+        </div>
+      </form>
     </div>
   </div>
 </div>

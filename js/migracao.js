@@ -72,12 +72,12 @@ export async function migrarLocalStorageParaIndexedDB(userId) {
     }
 
     // 2. Persiste o perfil no IndexedDB
-    if (temPerfil) {
+    if (temPerfil && envelopePerfil) {
       await salvarPerfilLocal(userId, envelopePerfil.dados);
     }
 
     // 3. Persiste as escalas no IndexedDB (como já sincronizadas com o servidor)
-    if (temEscalas) {
+    if (temEscalas && envelopeEscalas) {
       await salvarEscalasLocais(userId, envelopeEscalas.dados, true);
     }
 
@@ -85,7 +85,7 @@ export async function migrarLocalStorageParaIndexedDB(userId) {
     const perfilGravado = temPerfil ? await obterPerfilLocal(userId) : true;
 
     let escalasValidas = true;
-    if (temEscalas) {
+    if (temEscalas && envelopeEscalas) {
       const escalasGravadas = await obterEscalasLocais(userId);
       const idsNoIndexedDB = new Set(escalasGravadas.map((e) => e.id));
       escalasValidas = envelopeEscalas.dados.every((e) => idsNoIndexedDB.has(e.id));

@@ -198,6 +198,10 @@ export async function prepararImagemAvatar(arquivo) {
   canvas.height = Math.max(1, altura);
 
   const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    if (typeof bitmap.close === 'function') bitmap.close();
+    throw new Error('Não foi possível processar a imagem neste navegador.');
+  }
   ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
   if (typeof bitmap.close === 'function') bitmap.close();
 
@@ -326,6 +330,9 @@ export async function obterUrlAssinadaAvatar(avatarRef, segundosExpiracao = 3600
 export async function uploadAvatarUsuario(userId, arquivo) {
   const sb = obterClienteSupabase();
   const imagemPronta = await prepararImagemAvatar(arquivo);
+  if (!imagemPronta) {
+    throw new Error('Selecione uma imagem válida para enviar.');
+  }
   const caminhoArquivo = `${userId}/avatar.${imagemPronta.ext}`;
 
   const candidatosAntigos = ['png', 'jpg', 'jpeg', 'webp']

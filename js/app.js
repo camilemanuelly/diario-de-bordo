@@ -55,6 +55,7 @@ import {
   atualizarBannerOffline,
   atualizarModoAuthUI,
   definirMensagemAuth,
+  definirVisibilidade,
   fecharFormulariosPerfilEConta,
   fecharModalRegistroUI,
   mostrarToast,
@@ -100,7 +101,9 @@ import { migrarLocalStorageParaIndexedDB } from './migracao.js';
 
 const estado = {
   modoAuth: 'login',
+  /** @type {Record<string, any> | null} */
   usuarioAtual: null,
+  /** @type {Record<string, any> | null} */
   perfilAtual: null,
   /** @type {import('./escalaEngine.js').RegistroEscala[]} */
   registrosCache: [],
@@ -221,7 +224,7 @@ function atualizarBannerConflitos() {
   if (!banner || !texto) return;
 
   if (!estado.usuarioAtual) {
-    banner.style.display = 'none';
+    definirVisibilidade(banner, false);
     return;
   }
 
@@ -238,15 +241,15 @@ function atualizarBannerConflitos() {
       btnResolver.textContent = 'Resolver conflito agora';
       btnResolver.dataset.tipoConflito = 'escala';
       delete btnResolver.dataset.queueId;
-      btnResolver.style.display = '';
+      definirVisibilidade(btnResolver, true);
     }
     if (btnDescartar) {
       btnDescartar.textContent = 'Descartar alteração';
       btnDescartar.dataset.tipoConflito = 'escala';
       delete btnDescartar.dataset.queueId;
-      btnDescartar.style.display = '';
+      definirVisibilidade(btnDescartar, true);
     }
-    banner.style.display = 'block';
+    definirVisibilidade(banner, true);
     return;
   }
 
@@ -259,15 +262,15 @@ function atualizarBannerConflitos() {
       btnResolver.textContent = 'Editar perfil e reenviar';
       btnResolver.dataset.tipoConflito = 'perfil';
       btnResolver.dataset.queueId = String(erroPerfil.id ?? '');
-      btnResolver.style.display = '';
+      definirVisibilidade(btnResolver, true);
     }
     if (btnDescartar) {
       btnDescartar.textContent = 'Descartar alteração do perfil';
       btnDescartar.dataset.tipoConflito = 'perfil';
       btnDescartar.dataset.queueId = String(erroPerfil.id ?? '');
-      btnDescartar.style.display = '';
+      definirVisibilidade(btnDescartar, true);
     }
-    banner.style.display = 'block';
+    definirVisibilidade(banner, true);
     return;
   }
 
@@ -280,19 +283,19 @@ function atualizarBannerConflitos() {
       btnResolver.textContent = 'Tentar excluir novamente';
       btnResolver.dataset.tipoConflito = 'delete';
       btnResolver.dataset.queueId = String(erroDelete.id ?? '');
-      btnResolver.style.display = '';
+      definirVisibilidade(btnResolver, true);
     }
     if (btnDescartar) {
       btnDescartar.textContent = 'Descartar exclusão e restaurar';
       btnDescartar.dataset.tipoConflito = 'delete';
       btnDescartar.dataset.queueId = String(erroDelete.id ?? '');
-      btnDescartar.style.display = '';
+      definirVisibilidade(btnDescartar, true);
     }
-    banner.style.display = 'block';
+    definirVisibilidade(banner, true);
     return;
   }
 
-  banner.style.display = 'none';
+  definirVisibilidade(banner, false);
 }
 
 function atualizarTelasDeEscala() {
@@ -940,6 +943,7 @@ function vincularEventos() {
       if (!primeiroConflito) return;
 
       const idAlvo = primeiroConflito.id;
+      if (idAlvo === undefined || idAlvo === null) return;
       const isTemp = typeof idAlvo === 'string' && idAlvo.startsWith('temp_');
       await removerMutacoesPorAlvo('escalas', idAlvo);
 
@@ -1035,8 +1039,7 @@ function vincularEventos() {
       if (membroLocal) membroLocal.papel = novoPapel;
 
       btn.innerText = '✓ Salvo';
-      btn.style.background = '#16a34a';
-      btn.style.borderColor = '#16a34a';
+      btn.classList.add('btn-salvo-sucesso');
 
       mostrarToast({
         titulo: 'Permissão atualizada',
@@ -1046,8 +1049,7 @@ function vincularEventos() {
 
       setTimeout(() => {
         if (btn.isConnected) {
-          btn.style.background = '';
-          btn.style.borderColor = '';
+          btn.classList.remove('btn-salvo-sucesso');
           btn.innerText = textoOriginal;
           btn.disabled = false;
         }
@@ -1294,15 +1296,15 @@ function vincularEventos() {
     const msgEl = document.getElementById('conta-msg');
 
     if (!novoEmail && !novaSenha) {
-      msgEl.innerText = 'Preencha e-mail ou senha para alterar.';
+      if (msgEl) msgEl.innerText = 'Preencha e-mail ou senha para alterar.';
       return;
     }
     if (novaSenha && novaSenha.length < 6) {
-      msgEl.innerText = 'A nova senha deve ter no mínimo 6 caracteres.';
+      if (msgEl) msgEl.innerText = 'A nova senha deve ter no mínimo 6 caracteres.';
       return;
     }
     if (novaSenha && novaSenha !== confirmaSenha) {
-      msgEl.innerText = 'As senhas não coincidem.';
+      if (msgEl) msgEl.innerText = 'As senhas não coincidem.';
       return;
     }
 
@@ -1312,9 +1314,9 @@ function vincularEventos() {
 
     try {
       await atualizarUsuarioAuth(updates);
-      msgEl.innerText = 'Dados da conta atualizados.';
+      if (msgEl) msgEl.innerText = 'Dados da conta atualizados.';
     } catch (erro) {
-      msgEl.innerText = 'Erro: ' + traduzirErroSupabase(erro);
+      if (msgEl) msgEl.innerText = 'Erro: ' + traduzirErroSupabase(erro);
     }
   });
 
