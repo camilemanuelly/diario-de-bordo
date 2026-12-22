@@ -145,7 +145,7 @@
       <form id="perfil-form" class="profile-form is-hidden">
         <div class="field">
           <label for="input-nome">Nome ou apelido</label>
-          <input type="text" id="input-nome" placeholder="Como quer aparecer">
+          <input type="text" id="input-nome" maxlength="120" placeholder="Como quer aparecer">
         </div>
         <div class="field">
           <label for="select-posto">Patente / Função</label>
@@ -173,11 +173,11 @@
         </div>
         <div class="field">
           <label for="input-embarcacao">Embarcação / Comboio</label>
-          <input type="text" id="input-embarcacao" placeholder="Ex: Empurrador Rio Negro / Balsa">
+          <input type="text" id="input-embarcacao" maxlength="120" placeholder="Ex: Empurrador Rio Negro / Balsa">
         </div>
         <div class="field">
           <label for="input-empresa">Empresa</label>
-          <input type="text" id="input-empresa" placeholder="Ex: Atem">
+          <input type="text" id="input-empresa" maxlength="120" placeholder="Ex: Atem">
         </div>
         <div class="field">
           <label for="input-admissao">Data de admissão</label>
@@ -378,6 +378,11 @@
             </span>
           </div>
           <div class="equipe-filtros-grupo" role="search" aria-label="Filtrar colaboradores da equipe">
+            <select
+              id="filtro-equipe-organizacao"
+              class="btn-secondary is-hidden"
+              aria-label="Selecionar organização"
+            ></select>
             <label for="filtro-equipe-busca" class="sr-only">Buscar colaborador por nome, posto ou embarcação</label>
             <input
               type="search"
@@ -468,7 +473,7 @@
 
           <div class="field">
             <label for="observacao">Observação / Embarcação / Porto</label>
-            <input type="text" id="observacao" placeholder="Barcarena, comboio, etc.">
+            <input type="text" id="observacao" maxlength="500" placeholder="Barcarena, comboio, etc.">
             <small id="aviso-privacidade-atestado" class="aviso-privacidade-atestado is-hidden">
               Registros de saúde são protegidos pela LGPD e ocultados da gestão da frota.
             </small>

@@ -45,25 +45,29 @@ function limparCacheUsuario(userId) {
 
 /**
  * Migra os dados legados do localStorage para o IndexedDB de forma segura,
- * atômica e idempotente, prevenindo perda de dados antes da limpeza de cache.
+ * atômica e idempotente, preservando registros já existentes ou não sincronizados
+ * no IndexedDB antes de limpar o cache legado.
  *
  * @param {string} userId Identificador único do usuário autenticado
  */
 export async function migrarLocalStorageParaIndexedDB(userId) {
   if (!userId) return;
 
-  // 1. Evita reexecuções desnecessárias caso a migração já tenha sido concluída
-  const jaMigrado = window.localStorage.getItem(`${CHAVE_FLAG_MIGRADO}${userId}`);
-  if (jaMigrado === 'true') {
-    return;
-  }
-
   try {
+    // 1. Evita reexecuções desnecessárias (leitura protegida contra bloqueio de storage)
+    const jaMigrado = window.localStorage.getItem(`${CHAVE_FLAG_MIGRADO}${userId}`);
+    if (jaMigrado === 'true') {
+      return;
+    }
+
     const envelopePerfil = lerCachePerfil(userId);
     const envelopeEscalas = lerCacheEscalas(userId);
 
     const temPerfil = Boolean(envelopePerfil?.dados);
-    const temEscalas = Array.isArray(envelopeEscalas?.dados) && envelopeEscalas.dados.length > 0;
+    const escalasLegadas = Array.isArray(envelopeEscalas?.dados)
+      ? envelopeEscalas.dados.filter((e) => e && e.id !== undefined && e.id !== null)
+      : [];
+    const temEscalas = escalasLegadas.length > 0;
 
     // Se o localStorage estiver vazio para este usuário, apenas registra a flag e encerra
     if (!temPerfil && !temEscalas) {
@@ -71,24 +75,34 @@ export async function migrarLocalStorageParaIndexedDB(userId) {
       return;
     }
 
-    // 2. Persiste o perfil no IndexedDB
+    // 2. Persiste o perfil legado apenas se ainda não houver perfil gravado no IndexedDB
     if (temPerfil && envelopePerfil) {
-      await salvarPerfilLocal(userId, envelopePerfil.dados);
+      const perfilExistente = await obterPerfilLocal(userId);
+      if (!perfilExistente) {
+        await salvarPerfilLocal(userId, envelopePerfil.dados);
+      }
     }
 
-    // 3. Persiste as escalas no IndexedDB (como já sincronizadas com o servidor)
-    if (temEscalas && envelopeEscalas) {
-      await salvarEscalasLocais(userId, envelopeEscalas.dados, true);
+    // 3. Preserva qualquer escala já existente/não sincronizada no IndexedDB:
+    //    migra exclusivamente registros ausentes no IDB.
+    if (temEscalas) {
+      const escalasExistentes = (await obterEscalasLocais(userId)) || [];
+      const idsExistentes = new Set(escalasExistentes.map((e) => String(e.id)));
+      const escalasParaMigrar = escalasLegadas.filter((e) => !idsExistentes.has(String(e.id)));
+
+      if (escalasParaMigrar.length > 0) {
+        await salvarEscalasLocais(userId, escalasParaMigrar, true);
+      }
     }
 
     // 4. Validação de integridade estrita item a item antes de qualquer deleção
-    const perfilGravado = temPerfil ? await obterPerfilLocal(userId) : true;
+    const perfilGravado = temPerfil ? Boolean(await obterPerfilLocal(userId)) : true;
 
     let escalasValidas = true;
-    if (temEscalas && envelopeEscalas) {
-      const escalasGravadas = await obterEscalasLocais(userId);
-      const idsNoIndexedDB = new Set(escalasGravadas.map((e) => e.id));
-      escalasValidas = envelopeEscalas.dados.every((e) => idsNoIndexedDB.has(e.id));
+    if (temEscalas) {
+      const escalasGravadas = (await obterEscalasLocais(userId)) || [];
+      const idsNoIndexedDB = new Set(escalasGravadas.map((e) => String(e.id)));
+      escalasValidas = escalasLegadas.every((e) => idsNoIndexedDB.has(String(e.id)));
     }
 
     // 5. Só apaga o localStorage e grava a flag após confirmar que os dados estão no IndexedDB

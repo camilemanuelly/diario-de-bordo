@@ -40,6 +40,22 @@ export function traduzirErroSupabase(erro, mensagemPadrao = 'Ocorreu um erro ine
   if (texto.includes('chk_escalas_dias_totais_positivo')) {
     return 'A duração do período deve ser de pelo menos 1 dia.';
   }
+  if (texto.includes('chk_escalas_dias_totais_limite') || texto.includes('período máximo por lançamento')) {
+    return 'O período máximo por lançamento é de 366 dias.';
+  }
+  if (texto.includes('chk_escalas_observacao_tamanho')) {
+    return 'A observação ultrapassa o limite máximo de 500 caracteres.';
+  }
+  if (
+    texto.includes('chk_perfis_nome_exibicao_tamanho') ||
+    texto.includes('chk_perfis_empresa_tamanho') ||
+    texto.includes('chk_perfis_embarcacao_tamanho')
+  ) {
+    return 'Um dos campos de texto do perfil ultrapassa o limite de 120 caracteres.';
+  }
+  if (texto.includes('chk_perfis_avatar_url_formato') || texto.includes('chk_perfis_avatar_url_tamanho')) {
+    return 'Caminho de foto de perfil inválido.';
+  }
   if (texto.includes('chk_perfis_dias_trabalho_range') || texto.includes('chk_perfis_dias_folga_range')) {
     return `Os dias de trabalho e de folga da escala devem ficar entre ${APP_CONFIG.escalaPadrao.minDias} e ${APP_CONFIG.escalaPadrao.maxDias}.`;
   }
@@ -364,14 +380,23 @@ export async function uploadAvatarUsuario(userId, arquivo) {
   return caminhoArquivo;
 }
 
-export async function listarEscalasFrota() {
+/**
+ * @param {string | null} [organizacaoId]
+ */
+export async function listarEscalasFrota(organizacaoId = null) {
   const sb = obterClienteSupabase();
   const limiteInicio = new Date(Date.now() - 180 * 86_400_000).toISOString().slice(0, 10);
 
-  const { data, error } = await sb.rpc('fn_listar_escalas_frota', {
+  /** @type {{ p_limite_inicio: string, p_limite: number, p_organizacao_id?: string }} */
+  const params = {
     p_limite_inicio: limiteInicio,
     p_limite: 500
-  });
+  };
+  if (organizacaoId) {
+    params.p_organizacao_id = organizacaoId;
+  }
+
+  const { data, error } = await sb.rpc('fn_listar_escalas_frota', params);
 
   if (error) throw error;
   return data || [];
@@ -429,19 +454,6 @@ export async function salvarEscala({ editId, payload, userId }) {
   const { data, error } = await sb
     .from('escalas')
     .insert([{ ...payload, user_id: userId }])
-    .select()
-    .maybeSingle();
-
-  if (error) throw error;
-  return data;
-}
-
-export async function estenderEscalaTrabalho(id, novaDataFim) {
-  const sb = obterClienteSupabase();
-  const { data, error } = await sb
-    .from('escalas')
-    .update({ data_fim: novaDataFim })
-    .eq('id', id)
     .select()
     .maybeSingle();
 

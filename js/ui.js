@@ -155,9 +155,15 @@ export function urlAvatarSegura(url) {
 }
 
 /**
- * @param {{ titulo?: string, mensagem?: string, tipo?: 'erro' | 'info', retryFn?: (() => Promise<any>) | null }} [params]
+ * @param {{ titulo?: string, mensagem?: string, tipo?: 'erro' | 'info', retryFn?: (() => Promise<any>) | null, duracaoMs?: number }} [params]
  */
-export function mostrarToast({ titulo = 'Aviso', mensagem = '', tipo = 'erro', retryFn = null } = {}) {
+export function mostrarToast({
+  titulo = 'Aviso',
+  mensagem = '',
+  tipo = 'erro',
+  retryFn = null,
+  duracaoMs = tipo === 'info' ? 4500 : 0
+} = {}) {
   const container = document.getElementById('toast-container');
   if (!container) return;
 
@@ -178,9 +184,17 @@ export function mostrarToast({ titulo = 'Aviso', mensagem = '', tipo = 'erro', r
     ${acoesHtml}
   `;
 
-  toastEl.querySelector('.toast-close')?.addEventListener('click', () => {
+  /** @type {ReturnType<typeof setTimeout> | null} */
+  let timerAutoFechar = null;
+  const fecharToast = () => {
+    if (timerAutoFechar) {
+      clearTimeout(timerAutoFechar);
+      timerAutoFechar = null;
+    }
     toastEl.remove();
-  });
+  };
+
+  toastEl.querySelector('.toast-close')?.addEventListener('click', fecharToast);
 
   const retryBtn = /** @type {HTMLButtonElement | null} */ (toastEl.querySelector('.toast-retry'));
   if (retryBtn && typeof retryFn === 'function') {
@@ -190,7 +204,7 @@ export function mostrarToast({ titulo = 'Aviso', mensagem = '', tipo = 'erro', r
       retryBtn.innerText = 'Tentando...';
       try {
         await retryFn();
-        toastEl.remove();
+        fecharToast();
       } catch {
         retryBtn.disabled = false;
         retryBtn.innerText = textoOriginal;
@@ -199,6 +213,10 @@ export function mostrarToast({ titulo = 'Aviso', mensagem = '', tipo = 'erro', r
   }
 
   container.appendChild(toastEl);
+
+  if (duracaoMs > 0 && typeof retryFn !== 'function') {
+    timerAutoFechar = setTimeout(fecharToast, duracaoMs);
+  }
 }
 
 /**
@@ -472,8 +490,8 @@ export function renderizarTabelaEscalasUI(registros, limite = LIMITE_PAGINACAO_T
           ${badgeStatus}
         </div>
       </td>
-      <td data-label="Início">${formatarDataBR(item.data_inicio)}</td>
-      <td data-label="Fim">${formatarDataBR(item.data_fim)}</td>
+      <td data-label="Início">${escaparHTML(formatarDataBR(item.data_inicio))}</td>
+      <td data-label="Fim">${escaparHTML(formatarDataBR(item.data_fim))}</td>
       <td data-label="Dias"><strong>${Number(item.dias_totais) || 0}d</strong></td>
       <td data-label="Observação">${escaparHTML(item.observacao || '—')}</td>
       <td data-label="Ações">
@@ -529,14 +547,14 @@ export function renderizarBannerPrevisaoUI({ previsao, regraEscala, hojeTemRegis
       <div class="forecast-box">
         <div>
           <div><strong>Desembarque / Folga</strong></div>
-          <div>${formatarDataBR(previsao.inicioProximaFolga)} a ${formatarDataBR(previsao.fimProximaFolga)} (${regraEscala.diasFolg}d)</div>
+          <div>${escaparHTML(formatarDataBR(previsao.inicioProximaFolga))} a ${escaparHTML(formatarDataBR(previsao.fimProximaFolga))} (${regraEscala.diasFolg}d)</div>
         </div>
         <span class="countdown-pill">${escaparHTML(badgeFolga)}</span>
       </div>
       <div class="forecast-box">
         <div>
           <div><strong>Retorno ao trabalho</strong></div>
-          <div>${previsao.retornoAoTrabalho ? formatarDataBR(previsao.retornoAoTrabalho) : '—'} · Escala ${regraEscala.diasTrab}x${regraEscala.diasFolg}</div>
+          <div>${previsao.retornoAoTrabalho ? escaparHTML(formatarDataBR(previsao.retornoAoTrabalho)) : '—'} · Escala ${regraEscala.diasTrab}x${regraEscala.diasFolg}</div>
         </div>
         <span class="countdown-pill retorno">${escaparHTML(badgeRetorno)}</span>
       </div>
@@ -661,6 +679,10 @@ export function renderizarCalendarioUI({
     PrevFolga: 'is-prev-folga'
   };
 
+  const ehTelaEstreita = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    ? window.matchMedia('(max-width: 760px)').matches
+    : window.innerWidth <= 760;
+
   for (let dia = 1; dia <= totalDiasMes; dia++) {
     const mStr = String(mes + 1).padStart(2, '0');
     const dStr = String(dia).padStart(2, '0');
@@ -688,7 +710,6 @@ export function renderizarCalendarioUI({
           : (reg.observacao ? `${reg.tipo} · ${reg.observacao}` : reg.tipo);
 
       celula.title = textoCompleto;
-      const ehTelaEstreita = window.innerWidth <= 760;
 
       if (ehTelaEstreita) {
         subtexto = reg.tipo === 'PrevTrabalho'
@@ -963,9 +984,9 @@ export function renderizarTabelaFrotaUI({
           return `<li>
             <div>
               <strong>${escaparHTML(r.nome)}</strong>${postoTag} · <span>${escaparHTML(r.embarcacao)}</span><br>
-              <span class="radar-item-meta">Fecha ${r.diasTotais}d em ${formatarDataBR(r.dataFim)}</span>
+              <span class="radar-item-meta">Fecha ${Number(r.diasTotais) || 0}d em ${escaparHTML(formatarDataBR(r.dataFim))}</span>
             </div>
-            <span class="radar-item-prazo">${prazo}</span>
+            <span class="radar-item-prazo">${escaparHTML(prazo)}</span>
           </li>`;
         }).join('')}
       </ul>`;
@@ -988,7 +1009,7 @@ export function renderizarTabelaFrotaUI({
               <strong>${escaparHTML(t.nome)}</strong>${postoTag}<br>
               <span class="radar-item-apto">Apto para rendição</span>
             </div>
-            <span class="radar-item-prazo">${statusFolga}</span>
+            <span class="radar-item-prazo">${escaparHTML(statusFolga)}</span>
           </li>`;
         }).join('')}
       </ul>`;
@@ -1080,8 +1101,8 @@ export function renderizarTabelaFrotaUI({
       <td data-label="Tripulante">${nome}${posto}</td>
       <td data-label="Embarcação">${embarcacao}</td>
       <td data-label="Tipo"><span class="tag">${escaparHTML(item.tipo)}</span></td>
-      <td data-label="Início">${formatarDataBR(item.data_inicio)}</td>
-      <td data-label="Fim">${formatarDataBR(item.data_fim)}</td>
+      <td data-label="Início">${escaparHTML(formatarDataBR(item.data_inicio))}</td>
+      <td data-label="Fim">${escaparHTML(formatarDataBR(item.data_fim))}</td>
       <td data-label="Dias"><strong>${Number(item.dias_totais) || 0}d</strong></td>
       <td data-label="Observação">${obsHtml}</td>
     `;
@@ -1111,6 +1132,56 @@ export function renderizarTabelaFrotaUI({
   }
 
   tbody.appendChild(fragmento);
+}
+
+/**
+ * Retorna rótulo e classe CSS da badge de papel organizacional.
+ * @param {string} papel
+ * @returns {{ rotulo: string, classe: string }}
+ */
+export function obterMetaPapelUI(papel) {
+  switch (papel) {
+    case 'admin_org':
+      return { rotulo: 'Admin Org', classe: 'badge-role-admin' };
+    case 'rh':
+      return { rotulo: 'RH / Gestor', classe: 'badge-role-rh' };
+    case 'comandante':
+      return { rotulo: 'Comandante', classe: 'badge-role-comandante' };
+    default:
+      return { rotulo: 'Tripulante', classe: 'badge-role-tripulante' };
+  }
+}
+
+/**
+ * Popula e exibe o seletor de organização do painel administrativo quando o usuário
+ * possui mais de um vínculo `admin_org`.
+ * @param {Array<{ organizacao_id: string, organizacoes?: { nome?: string } }>} vinculosAdmin
+ * @param {string | null} organizacaoSelecionadaId
+ */
+export function atualizarSeletorOrganizacaoEquipeUI(vinculosAdmin, organizacaoSelecionadaId) {
+  const select = /** @type {HTMLSelectElement | null} */ (
+    document.getElementById('filtro-equipe-organizacao')
+  );
+  if (!select) return;
+
+  if (!Array.isArray(vinculosAdmin) || vinculosAdmin.length <= 1) {
+    select.classList.add('is-hidden');
+    select.innerHTML = '';
+    return;
+  }
+
+  select.innerHTML = vinculosAdmin
+    .map((v) => {
+      const id = escaparHTML(v.organizacao_id);
+      const nome = escaparHTML(v.organizacoes?.nome || 'Organização');
+      return `<option value="${id}">${nome}</option>`;
+    })
+    .join('');
+
+  if (organizacaoSelecionadaId) {
+    select.value = organizacaoSelecionadaId;
+  }
+  select.classList.remove('is-hidden');
 }
 
 /**
@@ -1155,19 +1226,6 @@ export function renderizarTabelaEquipeUI(membros, currentUserId, termoBusca = ''
     return;
   }
 
-  const obterMetaPapel = (papel) => {
-    switch (papel) {
-      case 'admin_org':
-        return { rotulo: 'Admin Org', classe: 'badge-role-admin' };
-      case 'rh':
-        return { rotulo: 'RH / Gestor', classe: 'badge-role-rh' };
-      case 'comandante':
-        return { rotulo: 'Comandante', classe: 'badge-role-comandante' };
-      default:
-        return { rotulo: 'Tripulante', classe: 'badge-role-tripulante' };
-    }
-  };
-
   const obterIniciais = (nomeBruto) => {
     const partes = (nomeBruto || '').trim().split(/\s+/).filter(Boolean);
     if (partes.length === 0) return 'TR';
@@ -1184,8 +1242,8 @@ export function renderizarTabelaEquipeUI(membros, currentUserId, termoBusca = ''
       ? `<span class="tag tag-compact">${escaparHTML(normalizarCodigoPosto(m.posto))}</span>`
       : '';
     const embarcacao = escaparHTML(m.embarcacao || '—');
-    const metaPapel = obterMetaPapel(m.papel);
-    const badgePapel = `<span class="badge-role ${metaPapel.classe}">${metaPapel.rotulo}</span>`;
+    const metaPapel = obterMetaPapelUI(m.papel);
+    const badgePapel = `<span class="badge-role ${metaPapel.classe}">${escaparHTML(metaPapel.rotulo)}</span>`;
     const badgeVoce = ehProprioUsuario
       ? `<span class="badge-sessao-atual">Você (Sessão atual)</span>`
       : '';

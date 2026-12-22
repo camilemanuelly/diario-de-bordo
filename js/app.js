@@ -2,6 +2,7 @@
 import { APP_CONFIG } from './config.js';
 
 import {
+  MAX_DIAS_REGISTRO,
   calcularDias,
   calcularMetricasFolga,
   formatarDataBR,
@@ -54,11 +55,13 @@ import {
   atualizarAvisoExtensaoTrabalhoUI,
   atualizarBannerOffline,
   atualizarModoAuthUI,
+  atualizarSeletorOrganizacaoEquipeUI,
   definirMensagemAuth,
   definirVisibilidade,
   fecharFormulariosPerfilEConta,
   fecharModalRegistroUI,
   mostrarToast,
+  obterMetaPapelUI,
   renderizarAvisoFolgaPendenteUI,
   renderizarBannerPrevisaoUI,
   renderizarCalendarioUI,
@@ -112,6 +115,8 @@ const estado = {
   vinculosGestao: /** @type {any[]} */ ([]),
   escalasFrotaCache: /** @type {any[]} */ ([]),
   equipeOrganizacaoCache: /** @type {import('./supabaseClient.js').MembroEquipe[]} */ ([]),
+  /** @type {string | null} */
+  organizacaoAdminSelecionadaId: null,
   mesReferencia: (() => {
     const d = new Date();
     d.setDate(1);
@@ -123,6 +128,21 @@ const estado = {
 
 let avisoSessaoExpiradaExibido = false;
 let bootSessaoConcluido = false;
+let authEmAndamento = false;
+let resetSenhaEmAndamento = false;
+
+/**
+ * Escapa identificadores dinâmicos para uso seguro em seletores CSS de atributo.
+ * @param {string} valor
+ * @returns {string}
+ */
+function escaparSeletorCSS(valor) {
+  const texto = String(valor ?? '');
+  if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') {
+    return CSS.escape(texto);
+  }
+  return texto.replace(/["\\]/g, '\\$&');
+}
 
 function obterRegraAtiva() {
   const inputTrab = /** @type {HTMLInputElement | null} */ (document.getElementById('input-dias-trabalho'));
@@ -540,21 +560,31 @@ function atualizarTabelaEquipeComFiltro() {
 async function carregarEquipeApp() {
   if (!estado.usuarioAtual || !navigator.onLine) {
     estado.equipeOrganizacaoCache = [];
+    atualizarSeletorOrganizacaoEquipeUI([], null);
     alternarPainelEquipeUI(false);
     return;
   }
 
   const userId = estado.usuarioAtual.id;
-  const vinculoAdmin = estado.vinculosGestao.find((v) => v.papel === 'admin_org');
-  if (!vinculoAdmin) {
+  const vinculosAdmin = estado.vinculosGestao.filter((v) => v.papel === 'admin_org');
+  if (vinculosAdmin.length === 0) {
     estado.equipeOrganizacaoCache = [];
+    estado.organizacaoAdminSelecionadaId = null;
+    atualizarSeletorOrganizacaoEquipeUI([], null);
     alternarPainelEquipeUI(false);
     return;
   }
 
+  const vinculoSelecionado =
+    vinculosAdmin.find((v) => v.organizacao_id === estado.organizacaoAdminSelecionadaId) ||
+    vinculosAdmin[0];
+
+  estado.organizacaoAdminSelecionadaId = vinculoSelecionado.organizacao_id;
+  atualizarSeletorOrganizacaoEquipeUI(vinculosAdmin, estado.organizacaoAdminSelecionadaId);
+
   try {
-    alternarPainelEquipeUI(true, vinculoAdmin.organizacoes?.nome || 'Organização');
-    const membros = await listarMembrosEquipe(vinculoAdmin.organizacao_id);
+    alternarPainelEquipeUI(true, vinculoSelecionado.organizacoes?.nome || 'Organização');
+    const membros = await listarMembrosEquipe(vinculoSelecionado.organizacao_id);
     if (estado.usuarioAtual?.id !== userId) return;
     estado.equipeOrganizacaoCache = membros;
     atualizarTabelaEquipeComFiltro();
@@ -568,6 +598,8 @@ async function carregarFrotaApp() {
   if (!estado.usuarioAtual) {
     estado.vinculosGestao = [];
     estado.escalasFrotaCache = [];
+    estado.organizacaoAdminSelecionadaId = null;
+    atualizarSeletorOrganizacaoEquipeUI([], null);
     alternarPainelFrotaUI(false);
     alternarPainelEquipeUI(false);
     return;
@@ -590,6 +622,8 @@ async function carregarFrotaApp() {
 
     if (vinculos.length === 0) {
       estado.escalasFrotaCache = [];
+      estado.organizacaoAdminSelecionadaId = null;
+      atualizarSeletorOrganizacaoEquipeUI([], null);
       alternarPainelFrotaUI(false);
       alternarPainelEquipeUI(false);
       return;
@@ -683,6 +717,8 @@ async function aplicarSessaoInterno(session) {
     estado.vinculosGestao = [];
     estado.escalasFrotaCache = [];
     estado.equipeOrganizacaoCache = [];
+    estado.organizacaoAdminSelecionadaId = null;
+    atualizarSeletorOrganizacaoEquipeUI([], null);
     alternarPainelFrotaUI(false);
     alternarPainelEquipeUI(false);
     atualizarBannerConflitos();
@@ -1010,6 +1046,13 @@ function vincularEventos() {
     atualizarModoAuthUI('login');
   });
 
+  document.getElementById('filtro-equipe-organizacao')?.addEventListener('change', async (event) => {
+    const select = /** @type {HTMLSelectElement | null} */ (event.currentTarget);
+    if (!select) return;
+    estado.organizacaoAdminSelecionadaId = select.value || null;
+    await carregarEquipeApp();
+  });
+
   document.getElementById('filtro-equipe-busca')?.addEventListener('input', () => {
     atualizarTabelaEquipeComFiltro();
   });
@@ -1024,10 +1067,13 @@ function vincularEventos() {
     if (!btn || btn.disabled) return;
 
     const membroId = btn.dataset.membroId;
+    if (!membroId) return;
+
+    const idEscapado = escaparSeletorCSS(membroId);
     const select = /** @type {HTMLSelectElement | null} */ (
-      document.querySelector(`select.select-papel-membro[data-membro-id="${membroId}"]`)
+      document.querySelector(`select.select-papel-membro[data-membro-id="${idEscapado}"]`)
     );
-    if (!membroId || !select) return;
+    if (!select) return;
 
     const novoPapel = /** @type {'tripulante' | 'comandante' | 'rh' | 'admin_org'} */ (select.value);
     const textoOriginal = btn.innerText;
@@ -1038,6 +1084,14 @@ function vincularEventos() {
       await atualizarPapelMembro(membroId, novoPapel);
       const membroLocal = estado.equipeOrganizacaoCache.find((m) => String(m.membro_id) === String(membroId));
       if (membroLocal) membroLocal.papel = novoPapel;
+
+      const linha = document.querySelector(`#tbody-equipe tr[data-membro-id="${idEscapado}"]`);
+      const badgeEl = linha?.querySelector('.badge-role');
+      if (badgeEl) {
+        const metaPapel = obterMetaPapelUI(novoPapel);
+        badgeEl.className = `badge-role ${metaPapel.classe}`;
+        badgeEl.textContent = metaPapel.rotulo;
+      }
 
       btn.innerText = '✓ Salvo';
       btn.classList.add('btn-salvo-sucesso');
@@ -1072,24 +1126,52 @@ function vincularEventos() {
 
   document.getElementById('link-esqueci-senha')?.addEventListener('click', async (event) => {
     event.preventDefault();
+    if (resetSenhaEmAndamento) return;
+
     const email = /** @type {HTMLInputElement | null} */ (document.getElementById('auth-email'))?.value.trim() || '';
     if (!email) {
       definirMensagemAuth('Digite seu e-mail no campo acima e clique novamente.');
       return;
     }
+
+    const link = /** @type {HTMLElement | null} */ (event.currentTarget);
+    resetSenhaEmAndamento = true;
+    if (link) {
+      link.setAttribute('aria-disabled', 'true');
+      link.style.pointerEvents = 'none';
+      link.style.opacity = '0.6';
+    }
     definirMensagemAuth('Enviando link...');
+
     try {
       await enviarResetSenha(email);
       definirMensagemAuth('Link de redefinição enviado para o seu e-mail.');
     } catch (erro) {
       definirMensagemAuth('Erro ao enviar: ' + traduzirErroSupabase(erro));
+    } finally {
+      resetSenhaEmAndamento = false;
+      if (link) {
+        link.removeAttribute('aria-disabled');
+        link.style.pointerEvents = '';
+        link.style.opacity = '';
+      }
     }
   });
 
   document.getElementById('auth-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (authEmAndamento) return;
+
     const email = /** @type {HTMLInputElement} */ (document.getElementById('auth-email')).value.trim();
     const password = /** @type {HTMLInputElement} */ (document.getElementById('auth-password')).value;
+    const submitBtn = /** @type {HTMLButtonElement | null} */ (document.getElementById('auth-submit'));
+    const textoOriginal = submitBtn ? submitBtn.innerText : '';
+
+    authEmAndamento = true;
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      submitBtn.innerText = 'Processando...';
+    }
     definirMensagemAuth('Processando...');
 
     try {
@@ -1104,6 +1186,12 @@ function vincularEventos() {
     } catch (erro) {
       const prefixo = estado.modoAuth === 'login' ? 'Erro ao entrar: ' : 'Erro ao cadastrar: ';
       definirMensagemAuth(prefixo + traduzirErroSupabase(erro));
+    } finally {
+      authEmAndamento = false;
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.innerText = estado.modoAuth === 'login' ? 'Entrar' : (textoOriginal || 'Criar conta');
+      }
     }
   });
 
@@ -1291,9 +1379,15 @@ function vincularEventos() {
 
   document.getElementById('conta-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const novoEmail = /** @type {HTMLInputElement} */ (document.getElementById('input-novo-email')).value.trim();
-    const novaSenha = /** @type {HTMLInputElement} */ (document.getElementById('input-nova-senha')).value;
-    const confirmaSenha = /** @type {HTMLInputElement} */ (document.getElementById('input-confirma-senha')).value;
+    const btnConta = /** @type {HTMLButtonElement | null} */ (document.getElementById('btn-salvar-conta'));
+    if (btnConta?.disabled) return;
+
+    const inputNovoEmail = /** @type {HTMLInputElement} */ (document.getElementById('input-novo-email'));
+    const inputNovaSenha = /** @type {HTMLInputElement} */ (document.getElementById('input-nova-senha'));
+    const inputConfirmaSenha = /** @type {HTMLInputElement} */ (document.getElementById('input-confirma-senha'));
+    const novoEmail = inputNovoEmail.value.trim();
+    const novaSenha = inputNovaSenha.value;
+    const confirmaSenha = inputConfirmaSenha.value;
     const msgEl = document.getElementById('conta-msg');
 
     if (!novoEmail && !novaSenha) {
@@ -1313,11 +1407,25 @@ function vincularEventos() {
     if (novoEmail) updates.email = novoEmail;
     if (novaSenha) updates.password = novaSenha;
 
+    const textoOriginal = btnConta ? btnConta.innerText : '';
+    if (btnConta) {
+      btnConta.disabled = true;
+      btnConta.innerText = 'Salvando...';
+    }
+    if (msgEl) msgEl.innerText = 'Salvando...';
+
     try {
       await atualizarUsuarioAuth(updates);
+      inputNovaSenha.value = '';
+      inputConfirmaSenha.value = '';
       if (msgEl) msgEl.innerText = 'Dados da conta atualizados.';
     } catch (erro) {
       if (msgEl) msgEl.innerText = 'Erro: ' + traduzirErroSupabase(erro);
+    } finally {
+      if (btnConta) {
+        btnConta.disabled = false;
+        btnConta.innerText = textoOriginal || 'Salvar';
+      }
     }
   });
 
@@ -1472,6 +1580,14 @@ function vincularEventos() {
       mostrarToast({
         titulo: 'Período inválido',
         mensagem: 'A data final deve ser igual ou posterior à data inicial.'
+      });
+      return;
+    }
+
+    if (dias_totais > MAX_DIAS_REGISTRO) {
+      mostrarToast({
+        titulo: 'Período inválido',
+        mensagem: `O período máximo por lançamento é de ${MAX_DIAS_REGISTRO} dias.`
       });
       return;
     }
@@ -1875,6 +1991,20 @@ function vincularEventos() {
   document.getElementById('btn-atualizar-frota')?.addEventListener('click', async () => {
     await carregarFrotaApp();
   });
+
+  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    const mqCalendarioEstreito = window.matchMedia('(max-width: 760px)');
+    const aoMudarViewportCalendario = () => {
+      if (estado.usuarioAtual) {
+        atualizarTelasDeEscala();
+      }
+    };
+    if (typeof mqCalendarioEstreito.addEventListener === 'function') {
+      mqCalendarioEstreito.addEventListener('change', aoMudarViewportCalendario);
+    } else if (typeof mqCalendarioEstreito.addListener === 'function') {
+      mqCalendarioEstreito.addListener(aoMudarViewportCalendario);
+    }
+  }
 }
 
 /**

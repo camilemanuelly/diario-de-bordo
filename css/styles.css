@@ -1842,6 +1842,7 @@ td {
 
   body {
     padding: 20px 14px 168px;
+    background-attachment: scroll;
   }
 
   .page {
@@ -2114,6 +2115,7 @@ td {
   }
 
   .equipe-busca-input,
+  .equipe-filtros-grupo > select,
   .equipe-filtros-grupo > button,
   .controle-papel-grupo {
     width: 100%;

@@ -575,33 +575,6 @@ export async function removerDaFila(id) {
   return true;
 }
 
-/**
- * @param {number} id
- * @param {number} tentativasAtuais
- */
-export async function incrementarTentativaFila(id, tentativasAtuais) {
-  const db = await abrirBanco();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction('sync_queue', 'readwrite');
-    const store = tx.objectStore('sync_queue');
-    const getReq = store.get(id);
-    let atualizado = false;
-
-    getReq.onsuccess = () => {
-      const item = getReq.result;
-      if (item) {
-        item.tentativas = (tentativasAtuais || item.tentativas) + 1;
-        store.put(item);
-        atualizado = true;
-      }
-    };
-
-    tx.oncomplete = () => resolve(atualizado);
-    tx.onerror = (e) => reject(extrairErroTransacao(e, tx));
-    tx.onabort = (e) => reject(new Error(`Transação abortada: ${extrairErroTransacao(e, tx)}`));
-  });
-}
-
 // ==========================================
 // OPERAÇÕES: SYNC ENGINE
 // ==========================================

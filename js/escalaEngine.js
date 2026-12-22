@@ -3,7 +3,7 @@ import { APP_CONFIG, PATENTES_BORDO } from './config.js';
 
 const MS_POR_DIA = 86_400_000;
 const MAX_DIAS_PROJECAO = 365;
-const MAX_DIAS_REGISTRO = 366;
+export const MAX_DIAS_REGISTRO = 366;
 const REGEX_DATA_CIVIL = /^(\d{4})-(\d{2})-(\d{2})/;
 
 /**
@@ -139,7 +139,7 @@ export function subtrairUmDiaISO(isoStr) {
 export function formatarDataBR(isoStr) {
   if (!isoStr || typeof isoStr !== 'string') return '—';
   const match = REGEX_DATA_CIVIL.exec(isoStr.trim());
-  if (!match) return isoStr;
+  if (!match) return '—';
   return `${match[3]}/${match[2]}/${match[1]}`;
 }
 
@@ -330,6 +330,15 @@ export function validarSobreposicaoLocal(candidato, registrosExistentes = []) {
       valido: false,
       conflitoCom: null,
       mensagem: 'A data final deve ser igual ou posterior à data inicial.'
+    };
+  }
+
+  const diasPeriodo = calcularDias(inicioCand, fimCand);
+  if (diasPeriodo > MAX_DIAS_REGISTRO) {
+    return {
+      valido: false,
+      conflitoCom: null,
+      mensagem: `O período máximo por lançamento é de ${MAX_DIAS_REGISTRO} dias.`
     };
   }
 

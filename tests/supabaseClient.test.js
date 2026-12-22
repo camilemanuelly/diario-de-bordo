@@ -1,7 +1,7 @@
 // @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizarCaminhoAvatar } from '../js/supabaseClient.js';
+import { normalizarCaminhoAvatar, traduzirErroSupabase } from '../js/supabaseClient.js';
 import { APP_CONFIG } from '../js/config.js';
 
 const UUID_VALIDO = '11111111-1111-4111-8111-111111111111';
@@ -259,4 +259,19 @@ test('uploadAvatarUsuario faz upload antes de remover extensões antigas e não 
     globalThis.document = documentAnterior;
     globalThis.createImageBitmap = createImageBitmapAnterior;
   }
+});
+
+test('traduzirErroSupabase traduz constraints da migration 006 (366 dias, tamanho e avatar_url)', () => {
+  assert.match(
+    traduzirErroSupabase({ message: 'new row violates check constraint "chk_escalas_dias_totais_limite"' }),
+    /366 dias/
+  );
+  assert.match(
+    traduzirErroSupabase({ message: 'new row violates check constraint "chk_escalas_observacao_tamanho"' }),
+    /500 caracteres/
+  );
+  assert.match(
+    traduzirErroSupabase({ message: 'new row violates check constraint "chk_perfis_avatar_url_formato"' }),
+    /foto de perfil inválido/
+  );
 });

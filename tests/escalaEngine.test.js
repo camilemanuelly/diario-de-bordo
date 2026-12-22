@@ -3,9 +3,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  MAX_DIAS_REGISTRO,
   calcularDias,
   calcularMetricasFolga,
   formatISODateLocal,
+  formatarDataBR,
   gerarMapaCalendarioEPrevisao,
   normalizarRegraEscala,
   parseISODateLocal,
@@ -763,4 +765,37 @@ test('Regressão: Continuo trabalhando hoje no dia 4 de 10 mantém projeção no
   assert.equal(resAssumindoDia4.mapaDias['2026-11-05']?.tipo, 'PrevTrabalho');
   assert.equal(resAssumindoDia4.mapaDias['2026-11-10']?.tipo, 'PrevTrabalho');
   assert.equal(resAssumindoDia4.mapaDias['2026-11-11']?.tipo, 'PrevFolga');
+});
+
+test('validarSobreposicaoLocal impõe teto consistente de 366 dias para operacionais e Atestado', () => {
+  assert.equal(MAX_DIAS_REGISTRO, 366);
+
+  const ok366 = validarSobreposicaoLocal(
+    { tipo: 'Embarque', data_inicio: '2028-01-01', data_fim: '2028-12-31' },
+    []
+  );
+  assert.equal(ok366.valido, true);
+
+  const excedeOperacional = validarSobreposicaoLocal(
+    { tipo: 'Embarque', data_inicio: '2028-01-01', data_fim: '2029-01-01' },
+    []
+  );
+  assert.equal(excedeOperacional.valido, false);
+  assert.match(excedeOperacional.mensagem || '', /366 dias/);
+
+  const excedeAtestado = validarSobreposicaoLocal(
+    { tipo: 'Atestado', data_inicio: '2028-01-01', data_fim: '2029-01-01' },
+    []
+  );
+  assert.equal(excedeAtestado.valido, false);
+  assert.match(excedeAtestado.mensagem || '', /366 dias/);
+});
+
+test('formatarDataBR formata ISO válido e retorna travessão seguro para entradas inválidas', () => {
+  assert.equal(formatarDataBR('2026-12-21'), '21/12/2026');
+  assert.equal(formatarDataBR('2026-12-21T15:00:00Z'), '21/12/2026');
+  assert.equal(formatarDataBR('<img src=x onerror=alert(1)>'), '—');
+  assert.equal(formatarDataBR('data-invalida'), '—');
+  assert.equal(formatarDataBR(''), '—');
+  assert.equal(formatarDataBR(null), '—');
 });

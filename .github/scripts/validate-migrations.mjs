@@ -350,11 +350,12 @@ for (const arquivo of arquivos) {
       const grantsFn = grants.filter((g) => g.chave === chave);
       const concedeuAuthenticated = grantsFn.some((g) => g.roles.has('authenticated'));
 
-      if (fn.ehTrigger) {
+      const ehManutencaoInterna = fn.ehTrigger || /\.fn_expurgar_/.test(fn.nome);
+      if (ehManutencaoInterna) {
         const revogouAuthenticated = revokesFn.some((r) => r.roles.has('authenticated'));
         if (concedeuAuthenticated || !revogouAuthenticated) {
           registrarErro(
-            `[Privilégios] Trigger SECURITY DEFINER "${chave}" em "${arquivo}" deve revogar PUBLIC, anon e authenticated (não conceder EXECUTE a authenticated).`
+            `[Privilégios] Função interna SECURITY DEFINER "${chave}" em "${arquivo}" deve revogar PUBLIC, anon e authenticated (não conceder EXECUTE a authenticated).`
           );
         }
       } else if (!concedeuAuthenticated) {
@@ -483,15 +484,24 @@ if (!adminOrgCheckDefinidoEm) {
   );
 }
 
-if (!funcoesAtivas.has('public.fn_listar_escalas_frota(date, integer)')) {
+if (!funcoesAtivas.has('public.fn_listar_escalas_frota(date, integer, uuid)')) {
   registrarErro(
-    '[Frota RPC] Esperada função ativa "public.fn_listar_escalas_frota(date, integer)" com filtro/limite internos.'
+    '[Frota RPC] Esperada função ativa "public.fn_listar_escalas_frota(date, integer, uuid)" com DISTINCT ON e filtro opcional p_organizacao_id.'
   );
 }
 
-if (funcoesAtivas.has('public.fn_listar_escalas_frota()')) {
+if (
+  funcoesAtivas.has('public.fn_listar_escalas_frota()') ||
+  funcoesAtivas.has('public.fn_listar_escalas_frota(date, integer)')
+) {
   registrarErro(
-    '[Frota RPC] Sobrecarga antiga "public.fn_listar_escalas_frota()" sem parâmetros continua ativa (remova com DROP FUNCTION IF EXISTS).'
+    '[Frota RPC] Sobrecarga antiga de "public.fn_listar_escalas_frota" continua ativa (remova com DROP FUNCTION IF EXISTS).'
+  );
+}
+
+if (!funcoesAtivas.has('public.fn_expurgar_auditoria_exclusao_expirada(integer)')) {
+  registrarErro(
+    '[Auditoria/LGPD] Esperada função de retenção "public.fn_expurgar_auditoria_exclusao_expirada(integer)".'
   );
 }
 
